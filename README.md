@@ -4,6 +4,13 @@
 
 Issues should be reported here: [File an issue](https://github.com/nasa/fprime/issues/new/choose)
 
+## Scope and Security
+The F´ GDS is a development and test tool meant to run on a developer's machine or a trusted,
+isolated lab network. It is not a production or mission operations ground system: it has no
+authentication, authorization, or encryption, and anyone who can reach its ports can view telemetry
+and send commands to the connected deployment. Do not expose it to untrusted networks. See
+[SECURITY.md](SECURITY.md) for what is and is not considered a vulnerability.
+
 ## Overview
 The GDS consists of a collection of classes and tools that provide an interface for fprime
 deployments, allowing users to view telemetry and events and send commands.
