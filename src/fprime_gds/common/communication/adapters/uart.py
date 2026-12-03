@@ -102,7 +102,11 @@ class SerialAdapter(fprime_gds.common.communication.adapters.base.BaseAdapter):
                 # Read as much data as possible, while ensuring to block if no data is available at this time. Note: as much
                 # data is read as possible to avoid a long-return time to this call. Minimum data to read is one byte in
                 # order to block this function while data is incoming.
-                self.serial.timeout = timeout
+                # pyserial reconfigures the port whenever timeout is assigned. On macOS, rates without a termios
+                # constant (e.g. 460800) are re-applied via a B38400 placeholder, garbling bytes in flight, so
+                # only assign the timeout when it actually changes.
+                if self.serial.timeout != timeout:
+                    self.serial.timeout = timeout
                 data = self.serial.read(1)  # Force a block for at least 1 character
                 while self.serial.in_waiting:
                     data += self.serial.read(
