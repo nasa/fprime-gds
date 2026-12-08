@@ -1,4 +1,5 @@
 import os
+import random
 import sys
 import time
 import unittest
@@ -192,6 +193,56 @@ class HistoryTestCases(unittest.TestCase):
             self.cHistory.data_callback(item)
         tList = list(self.cHistory)
         self.assert_lists_equal(tList, self.cHistory.retrieve_new())
+
+    @staticmethod
+    def get_timed(seconds, useconds=0, time_base=2):
+        temp1 = ChTemplate(1, "Test Channel 1", "Chrono_Hist_Tester", I32Type)
+        return ChData(I32Type(0), TimeType(time_base, 0, seconds, useconds), temp1)
+
+    def test_out_of_order_insert_matches_stable_sort(self):
+        """Arrivals in any order end up time ordered, equal times keeping arrival order"""
+        rng = random.Random(4706)
+        # Few distinct times, so many items tie; two time bases, so the base ordering is covered
+        arrivals = [
+            self.get_timed(rng.randrange(20), rng.randrange(3), rng.choice([1, 2]))
+            for _ in range(500)
+        ]
+        indices = []
+        for item in arrivals:
+            self.cHistory.data_callback(item)
+            indices.append(self.cHistory.retrieved_cursor)
+            self.cHistory.retrieved_cursor = self.cHistory.size()
+        expected = sorted(arrivals, key=lambda item: item.get_time())
+        self.assert_lists_equal(expected, self.cHistory.retrieve())
+        # The reported insertion index is where the item landed at the time of insertion
+        replay = []
+        for item, index in zip(arrivals, indices):
+            replay.insert(index, item)
+        self.assert_lists_equal(expected, replay)
+
+    def test_out_of_order_insert_cost(self):
+        """Inserting an item older than the whole history does not scan the whole history"""
+
+        class CountingData:
+            calls = 0
+
+            def __init__(self, time_val):
+                self.time_val = time_val
+
+            def get_time(self):
+                CountingData.calls += 1
+                return self.time_val
+
+        size = 4096
+        for seconds in range(size):
+            self.cHistory.data_callback(CountingData(TimeType(2, 0, seconds + 10, 0)))
+        CountingData.calls = 0
+        self.cHistory.data_callback(CountingData(TimeType(2, 0, 1, 0)))
+        assert self.cHistory.retrieved_cursor == 0, "oldest item was not inserted first"
+        # Two ordered lists are maintained; a binary search needs about log2(size) reads in each
+        assert (
+            CountingData.calls < 100
+        ), f"inserting one old item read {CountingData.calls} timestamps of {size} items"
 
     def test_history_length(self):
         assert len(self.cHistory) == 0, "starting history is empty"
