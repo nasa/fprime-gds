@@ -30,6 +30,7 @@ from fprime_gds.common.models.serialize.numerical_types import (
 )
 from fprime_gds.common.models.serialize.serializable_type import SerializableType
 from fprime_gds.common.models.serialize.string_type import StringType
+from fprime_gds.common.models.serialize.vector_type import VectorType
 import zlib
 
 FW_PRM_ID_TYPE_SIZE = 4 # serialized size of the FwPrmIdType
@@ -59,7 +60,7 @@ def instantiate_prm_type(prm_val_json, prm_type: type[BaseType]):
         prm_instance.val = int(prm_val_json, 0) if isinstance(prm_val_json, str) else int(prm_val_json)
     elif isinstance(prm_instance, StringType):
         prm_instance.val = prm_val_json
-    elif isinstance(prm_instance, (ArrayType, SerializableType)):
+    elif isinstance(prm_instance, (ArrayType, SerializableType, VectorType)):
         prm_instance.val = prm_val_json
     else:
         raise RuntimeError(
@@ -358,7 +359,7 @@ def decode_dat_to_params(dat_bytes: bytes, id_dict: dict[int, PrmTemplate]) -> l
 
         # Get the raw value - use .val for simple types
         # For complex types (arrays, structs), to_jsonable() provides the correct format
-        if isinstance(prm_instance, (ArrayType, SerializableType)):
+        if isinstance(prm_instance, (ArrayType, SerializableType, VectorType)):
             value = prm_instance.to_jsonable()
         else:
             # For simple types (string, bool, numbers, enums), use the raw value

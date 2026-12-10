@@ -61,7 +61,7 @@ Vue.component("channel-render", {
          * @returns {null|*}: type object of the given child or null if children are not possible.
          */
         childType(index) {
-            // Check for arrays given the MEMBER_TYPE property is only set for arrays
+            // Check for arrays and vectors given the MEMBER_TYPE property is only set for those
             if (this.type.MEMBER_TYPE) {
                 return this.type.MEMBER_TYPE;
             }
@@ -81,8 +81,12 @@ Vue.component("channel-render", {
          * @returns list of indices of child fields
          */
         childIndices() {
+            // Vectors have as many sequential indices as members in the value
+            if (this.type.MAX_SIZE != null) {
+                return [...Array((this.val || []).length).keys()];
+            }
             // Arrays have sequential indices
-            if (this.type.LENGTH) {
+            else if (this.type.LENGTH) {
                 return [...Array(this.type.LENGTH).keys()];
             }
             // Serializable types use named indices

@@ -29,6 +29,7 @@ from fprime_gds.common.models.serialize.numerical_types import (
 )
 from fprime_gds.common.models.serialize.serializable_type import SerializableType
 from fprime_gds.common.models.serialize.string_type import StringType
+from fprime_gds.common.models.serialize.vector_type import VectorType
 from fprime_gds.common.models.serialize.time_type import TimeType
 
 from fprime_gds.common.data_types import sys_data
@@ -186,7 +187,7 @@ class CmdData(sys_data.SysData):
             arg_instance.val = int(arg_val, 0) if isinstance(arg_val, str) else int(arg_val)
         elif isinstance(arg_instance, StringType):
             arg_instance.val = arg_val
-        elif isinstance(arg_instance, (ArrayType, SerializableType)):
+        elif isinstance(arg_instance, (ArrayType, SerializableType, VectorType)):
             arg_instance.val = json.loads(arg_val)
         else:
             raise CommandArgumentException(
