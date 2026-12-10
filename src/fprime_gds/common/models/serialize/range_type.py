@@ -48,7 +48,13 @@ class RangeType(DictionaryType):
         upper_bound = cls._check_bound(base_type, upper_bound)
         if lower_bound is not None and upper_bound is not None:
             low, high = cls._comparable(base_type, lower_bound[0]), cls._comparable(base_type, upper_bound[0])
-            if low > high or (low == high and not (lower_bound[1] and upper_bound[1])):
+            if issubclass(base_type, IntegerType):
+                # Integer bounds compare as the inclusive values they admit: (3, 4) holds no integer
+                low, high = low + (not lower_bound[1]), high - (not upper_bound[1])
+                empty = low > high
+            else:
+                empty = low > high or (low == high and not (lower_bound[1] and upper_bound[1]))
+            if empty:
                 raise TypeRangeException(lower_bound[0], f"range {name} contains no values")
         # Parent mixing the range behavior into the base type, shared by every range of that base type
         parent = cls._BASES.setdefault(
@@ -70,6 +76,9 @@ class RangeType(DictionaryType):
         if not isinstance(bound, (tuple, list)) or len(bound) != 2:
             raise TypeMismatchException(tuple, type(bound))
         value, inclusive = bound
+        # JSON writers may emit an integer bound as a float (10.0)
+        if issubclass(base_type, IntegerType) and isinstance(value, float) and value.is_integer():
+            value = int(value)
         if not isinstance(inclusive, bool):
             raise TypeMismatchException(bool, type(inclusive))
         expected = int if issubclass(base_type, IntegerType) else (int, float)

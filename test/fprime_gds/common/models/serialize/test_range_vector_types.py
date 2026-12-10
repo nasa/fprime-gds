@@ -371,3 +371,24 @@ def test_command_arguments(dictionary):
     ):
         with pytest.raises(Exception):
             CmdData(arguments, template)
+
+
+def test_range_integer_interval_without_values_rejected():
+    """Integer ranges whose bounds admit no integer are rejected"""
+    with pytest.raises(TypeRangeException):
+        RangeType.construct_type("U8 in (3, 4)", U8Type, (3, False), (4, False))
+    assert RangeType.construct_type("U8 in (3, 5)", U8Type, (3, False), (5, False))(4).val == 4
+
+
+def test_range_integral_float_bound_accepted():
+    """Integer bounds written as integral floats are accepted; fractional ones are not"""
+    range_type = RangeType.construct_type("U8 in [0, 10.0]", U8Type, (0, True), (10.0, True))
+    assert range_type.UPPER_BOUND == (10, True)
+    with pytest.raises(TypeMismatchException):
+        RangeType.construct_type("U8 in [0, 10.5]", U8Type, (0, True), (10.5, True))
+
+
+def test_vector_default_larger_than_maximum_rejected():
+    """A default with more members than the maximum size is rejected"""
+    with pytest.raises(TypeRangeException):
+        VectorType.construct_type("OversizedDefault", U8Type, 2, U16Type, default=[1, 2, 3])

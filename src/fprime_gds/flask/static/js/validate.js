@@ -261,6 +261,9 @@ export function validate_vector_input(argument) {
     console.assert(is_vector(argument.type), "Validation of vector input not called on vector");
     let members = Array.isArray(argument.value) ? argument.value : [];
     let errors = [];
+    if (argument.not_a_list) {
+        errors.push("Supply a list of members.");
+    }
     if (members.length > argument.type.MAX_SIZE) {
         errors.push(`Supply at most ${argument.type.MAX_SIZE} members.`);
     }

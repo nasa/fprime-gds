@@ -106,10 +106,12 @@ export function command_argument_assignment_helper(argument, squashed_argument_v
     if (is_vector(argument.type)) {
         if (!Array.isArray(squashed_argument_value)) {
             argument.value = [];
-            argument.error = (squashed_argument_value == null || squashed_argument_value === FILL_NEEDED) ? "" :
-                "Supply a list of members.";
+            // Remembered so that validation keeps failing until the user edits the vector
+            argument.not_a_list = !(squashed_argument_value == null || squashed_argument_value === FILL_NEEDED);
+            argument.error = argument.not_a_list ? "Supply a list of members." : "";
             return;
         }
+        argument.not_a_list = false;
         argument.value = squashed_argument_value.map((_, index) => new_vector_member(argument, index));
         command_argument_array_serializable_assignment_helper(argument, squashed_argument_value);
     }
@@ -351,6 +353,7 @@ Vue.component("command-vector-argument", {
          * Append a new, unset member to the vector.
          */
         addMember() {
+            this.argument.not_a_list = false;
             if (this.argument.value.length < this.argument.type.MAX_SIZE) {
                 this.argument.value.push(new_vector_member(this.argument, this.argument.value.length));
             }
@@ -360,6 +363,7 @@ Vue.component("command-vector-argument", {
          * @param index: index of the member to remove
          */
         removeMember(index) {
+            this.argument.not_a_list = false;
             this.argument.value.splice(index, 1);
             rename_argument(this.argument, this.argument.name);
             this.validateTrigger();

@@ -49,7 +49,7 @@ function flatten(target, opts) {
             return;
         }
         else if ("LENGTH" in object) {
-            let new_object = [...Array(object["LENGTH"])].map(() => { return {"name": object["MEMBER_TYPE"].name} });
+            let new_object = [...Array(object["LENGTH"])].map(() => { return {"name": (object["MEMBER_TYPE"].BASE_TYPE || object["MEMBER_TYPE"]).name} });
             object = new_object;
         }
         else if ("MEMBER_LIST" in object) {

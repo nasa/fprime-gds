@@ -47,6 +47,8 @@ class VectorType(DictionaryType):
             raise TypeRangeException(
                 max_size, f"maximum size of vector {name} must fit {length_type.__name__}"
             )
+        if default is not None and (not isinstance(default, (tuple, list)) or len(default) > max_size):
+            raise TypeRangeException(max_size, f"default of vector {name} must be a list of at most {max_size} members")
         return DictionaryType.construct_type(
             cls,
             name,
