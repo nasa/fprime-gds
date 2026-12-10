@@ -12,22 +12,26 @@ import {
     command_enum_argument_template,
     command_array_argument_template,
     command_serializable_argument_template,
+    command_vector_argument_template,
     command_scalar_argument_template,
     command_argument_template,
 } from "./argument-templates.js";
-import {validate_input} from "../../js/validate.js";
+import {is_vector, range_text, scalar_type_name, validate_input} from "../../js/validate.js";
+import {_datastore} from "../../js/datastore.js";
 
 export let FILL_NEEDED = "<FILL-VALUE>";
 
 /**
- * Gets a list of fields that the argument supports. For arrays, that is 0...n, for serializables it is named fields.
- * Both can be used for iteration
- * @param argument: argument to detect fields. Must define MEMBER_LIST or LENGTH.
+ * Gets a list of fields that the argument supports. For arrays, that is 0...n, for vectors the indices of the current
+ * members, for serializables it is named fields. Each can be used for iteration
+ * @param argument: argument to detect fields. Must define MEMBER_LIST or LENGTH, or be a vector.
  * @returns list of fields
  */
 function get_argument_fields(argument) {
     let expected_field_tokens = [];
-    if (argument.type.MEMBER_LIST) {
+    if (is_vector(argument.type)) {
+        expected_field_tokens = argument.value.map((_, i) => i);
+    } else if (argument.type.MEMBER_LIST) {
         expected_field_tokens = argument.type.MEMBER_LIST.map((item) => item[0]);
     } else if (argument.type.LENGTH) {
         expected_field_tokens = Array(argument.type.LENGTH).fill().map((_, i) => i);
@@ -36,6 +40,35 @@ function get_argument_fields(argument) {
         return [];
     }
     return expected_field_tokens;
+}
+
+/**
+ * Build a new, unset member of a vector argument.
+ * @param argument: vector argument
+ * @param index: index of the new member
+ * @returns: member pseudo-argument
+ */
+function new_vector_member(argument, index) {
+    return _datastore.setupCommandArgument({
+        "description": null,
+        "name": argument.name + "[" + index + "]",
+        "type": argument.type.MEMBER_TYPE,
+        "value": null,
+    });
+}
+
+/**
+ * Rename an argument and, recursively, the pseudo-arguments it is composed of.
+ * @param argument: argument to rename
+ * @param name: new name
+ */
+function rename_argument(argument, name) {
+    argument.name = name;
+    if (is_vector(argument.type) || argument.type.LENGTH) {
+        argument.value.forEach((member, index) => rename_argument(member, name + "[" + index + "]"));
+    } else if (argument.type.MEMBER_LIST) {
+        Object.entries(argument.value).forEach(([field, member]) => rename_argument(member, name + "." + field));
+    }
 }
 
 /**
@@ -69,8 +102,19 @@ function command_argument_array_serializable_assignment_helper(argument, squashe
  * @param squashed_argument_value: squash-ified command arguments (JSON format with no "value" field)
  */
 export function command_argument_assignment_helper(argument, squashed_argument_value) {
+    // Vectors take the number of members from the assigned value
+    if (is_vector(argument.type)) {
+        if (!Array.isArray(squashed_argument_value)) {
+            argument.value = [];
+            argument.error = (squashed_argument_value == null || squashed_argument_value === FILL_NEEDED) ? "" :
+                "Supply a list of members.";
+            return;
+        }
+        argument.value = squashed_argument_value.map((_, index) => new_vector_member(argument, index));
+        command_argument_array_serializable_assignment_helper(argument, squashed_argument_value);
+    }
     // Argument is expected to be a serializable type
-    if (argument.type.MEMBER_LIST || argument.type.LENGTH) {
+    else if (argument.type.MEMBER_LIST || argument.type.LENGTH) {
         command_argument_array_serializable_assignment_helper(argument, squashed_argument_value);
     } else {
         let is_not_string = typeof(argument.type.MAX_LENGTH) === "undefined";
@@ -90,6 +134,9 @@ export function clear_argument(argument) {
     }
     else if (argument.type.ENUM_DICT) {
         argument.value = Object.keys(argument.type.ENUM_DICT)[0];
+    }
+    else if (is_vector(argument.type)) {
+        argument.value = [];
     }
     else if (argument.type.MEMBER_LIST || argument.type.LENGTH) {
         let expected_field_tokens = get_argument_fields(argument);
@@ -116,7 +163,8 @@ export function squashify_argument(argument) {
         return value;
     }
 
-    if (argument.type.LENGTH) {
+    let type_name = scalar_type_name(argument.type);
+    if (argument.type.LENGTH || is_vector(argument.type)) {
         value = argument.value.map((argument) => squashify_argument(argument));
     } else if (argument.type.MEMBER_LIST) {
         value = {};
@@ -124,7 +172,7 @@ export function squashify_argument(argument) {
             let field = argument.type.MEMBER_LIST[i][0];
             value[field] = squashify_argument(argument.value[field]);
         }
-    } else if (["U64Type"].indexOf(argument.type.name) !== -1) {
+    } else if (["U64Type"].indexOf(type_name) !== -1) {
         if (argument.value.startsWith("0x")) {
             // Hexadecimal
             value = BigInt(argument.value, 16);
@@ -138,7 +186,7 @@ export function squashify_argument(argument) {
             // Decimal
             value = BigInt(argument.value, 10);
         }
-    } else if (["U32Type", "U16Type", "U8Type"].indexOf(argument.type.name) !== -1) {
+    } else if (["U32Type", "U16Type", "U8Type"].indexOf(type_name) !== -1) {
         if (argument.value.startsWith("0x")) {
             // Hexadecimal
             value = parseInt(argument.value, 16);
@@ -153,16 +201,16 @@ export function squashify_argument(argument) {
             value = parseInt(argument.value, 10);
         }
     }
-    else if (["I64Type"].indexOf(argument.type.name) !== -1) {
+    else if (["I64Type"].indexOf(type_name) !== -1) {
         value = BigInt(argument.value, 10);
     }
-    else if (["I32Type", "I16Type", "I8Type"].indexOf(argument.type.name) !== -1) {
+    else if (["I32Type", "I16Type", "I8Type"].indexOf(type_name) !== -1) {
         value = parseInt(argument.value, 10);
     }
-    else if (["F64Type", "F32Type"].indexOf(argument.type.name) !== -1) {
+    else if (["F64Type", "F32Type"].indexOf(type_name) !== -1) {
         value = parseFloat(argument.value);
     }
-    else if (argument.type.name == "BoolType") {
+    else if (type_name == "BoolType") {
         if ((typeof(value) === "string") && (["true", "yes"].indexOf(value.toLowerCase()) !== -1)) {
             value = true;
         } else if ((typeof(value) === "string") && (["false", "no"].indexOf(value.toLowerCase()) !== -1)) {
@@ -184,8 +232,8 @@ export function squashify_argument(argument) {
 export function argument_display_string(argument) {
     let string = FILL_NEEDED;
     try {
-        // Check for array
-        if (argument.type.LENGTH) {
+        // Check for array or vector
+        if (argument.type.LENGTH || is_vector(argument.type)) {
             string = `[${argument.value.map((argument) => argument_display_string(argument)).join(", ")}]`;
         }
         // Serializable
@@ -292,6 +340,34 @@ Vue.component("command-array-argument", {
 });
 
 /**
+ * Vector argument component. Members are added and removed by the user up to the maximum size of the vector.
+ */
+Vue.component("command-vector-argument", {
+    ...base_argument_component_properties,
+    template: command_vector_argument_template,
+    methods: {
+        ...base_argument_component_properties.methods,
+        /**
+         * Append a new, unset member to the vector.
+         */
+        addMember() {
+            if (this.argument.value.length < this.argument.type.MAX_SIZE) {
+                this.argument.value.push(new_vector_member(this.argument, this.argument.value.length));
+            }
+        },
+        /**
+         * Remove a member from the vector, renumber the members that follow it and validate what remains.
+         * @param index: index of the member to remove
+         */
+        removeMember(index) {
+            this.argument.value.splice(index, 1);
+            rename_argument(this.argument, this.argument.name);
+            this.validateTrigger();
+        }
+    }
+});
+
+/**
  * Special enumeration processing component to render as a drop-down.
  */
 Vue.component("command-enum-argument", {
@@ -321,17 +397,24 @@ Vue.component("command-scalar-argument", {
          */
         inputType() {
             // Unsigned integer
-            if (["U64Type", "U32Type", "U16Type", "U8Type"].indexOf(this.argument.type.name) != -1) {
+            if (["U64Type", "U32Type", "U16Type", "U8Type"].indexOf(scalar_type_name(this.argument.type)) != -1) {
                 // Supports binary, hex, octal, and digital
                 return ["text", "0[bB][01]+|0[oO][0-7]+|0[xX][0-9a-fA-F]+|[1-9]\\d*|0", ""];
             }
-            else if (["I64Type", "I32Type", "I16Type", "I8Type"].indexOf(this.argument.type.name) != -1) {
+            else if (["I64Type", "I32Type", "I16Type", "I8Type"].indexOf(scalar_type_name(this.argument.type)) != -1) {
                 return ["text", "-?[1-9]\\d*|0", ""];
             }
-            else if (["F64Type", "F32Type"].indexOf(this.argument.type.name) != -1) {
+            else if (["F64Type", "F32Type"].indexOf(scalar_type_name(this.argument.type)) != -1) {
                 return ["number", null, "any"];
             }
             return ["text", ".*", null];
+        },
+        /**
+         * Bounds of a range type argument, displayed next to the name of the argument.
+         * @return interval text (e.g. "[0, 10)") or null when the argument is not of a range type
+         */
+        rangeText() {
+            return range_text(this.argument.type);
         }
     }
 });

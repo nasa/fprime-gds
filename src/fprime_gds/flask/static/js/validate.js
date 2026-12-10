@@ -19,6 +19,90 @@ let TYPE_LIMITS = {
 };
 
 /**
+ * Name of the type that determines how a scalar is input, converted and sent. Range types (e.g. "U8 in [0, 10)") are
+ * handled as their base type with the addition of bounds.
+ * @param type: type object from the dictionary
+ * @return {string}: python type name (e.g. "U8Type")
+ */
+export function scalar_type_name(type) {
+    return (type.BASE_TYPE) ? type.BASE_TYPE.name : type.name;
+}
+
+/**
+ * Is the type a vector: a variable number (zero up to MAX_SIZE) of members of one type?
+ * @param type: type object from the dictionary
+ * @return {boolean}: true for vector types
+ */
+export function is_vector(type) {
+    return typeof(type.MAX_SIZE) !== "undefined" && type.MAX_SIZE !== null;
+}
+
+/**
+ * Describe the bounds of a range type in interval notation (e.g. "[0, 10)"). An absent bound is unbounded.
+ * @param type: type object from the dictionary
+ * @return {string|null}: interval text or null when the type is not a range type
+ */
+export function range_text(type) {
+    if (!type.BASE_TYPE) {
+        return null;
+    }
+    let lower = (type.LOWER_BOUND) ? ((type.LOWER_BOUND[1] ? "[" : "(") + type.LOWER_BOUND[0]) : "(-inf";
+    let upper = (type.UPPER_BOUND) ? (type.UPPER_BOUND[0] + (type.UPPER_BOUND[1] ? "]" : ")")) : "inf)";
+    return lower + ", " + upper;
+}
+
+/**
+ * Limits of an integer type as [minimum, maximum] BigInt values, both inclusive. For range types, the limits of the
+ * base type are narrowed by the bounds.
+ * @param type: type object from the dictionary
+ * @return {null|BigInt[]}: limits or null when the type is not an integer type
+ */
+export function integer_limits(type) {
+    let limits = TYPE_LIMITS[scalar_type_name(type).replace("Type", "")];
+    if (!limits) {
+        return null;
+    }
+    let [minimum, maximum] = limits;
+    if (type.BASE_TYPE && type.LOWER_BOUND) {
+        let lower = BigInt(type.LOWER_BOUND[0]) + (type.LOWER_BOUND[1] ? 0n : 1n);
+        minimum = (lower > minimum) ? lower : minimum;
+    }
+    if (type.BASE_TYPE && type.UPPER_BOUND) {
+        let upper = BigInt(type.UPPER_BOUND[0]) - (type.UPPER_BOUND[1] ? 0n : 1n);
+        maximum = (upper < maximum) ? upper : maximum;
+    }
+    return [minimum, maximum];
+}
+
+/**
+ * Check a floating point value against the bounds of a range type. Types without bounds contain every value.
+ * @param type: type object from the dictionary
+ * @param value: number to check
+ * @return {boolean}: true when the value is within the bounds
+ */
+export function float_in_range(type, value) {
+    if (!type.BASE_TYPE) {
+        return true;
+    }
+    let single = scalar_type_name(type) === "F32Type";
+    let stored = (number) => (single) ? Math.fround(number) : number;
+    value = stored(value);
+    if (type.LOWER_BOUND) {
+        let lower = stored(type.LOWER_BOUND[0]);
+        if (value < lower || (value === lower && !type.LOWER_BOUND[1])) {
+            return false;
+        }
+    }
+    if (type.UPPER_BOUND) {
+        let upper = stored(type.UPPER_BOUND[0]);
+        if (value > upper || (value === upper && !type.UPPER_BOUND[1])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Finds a name in a list ignoring case.  Will return the name as seen in the list exactly, or null.  E.g. abc123 in
  * ABC123, hello, 123 would return ABC123. In the case of multiple matches, the first one is returned.
  *
@@ -75,7 +159,8 @@ export function validate_scalar_input(argument) {
     console.assert(!argument.MEMBER_LIST, "Validation of scalar called on struct");
     console.assert(! argument.LENGTH, "Validation of scalar called on array");
 
-    let type_without_type = argument.type.name.replace("Type", "");
+    let scalar_name = scalar_type_name(argument.type);
+    let type_without_type = scalar_name.replace("Type", "");
     // Handle enumerations
     if (argument.type.ENUM_DICT) {
         return validate_enum_input(argument);
@@ -86,7 +171,7 @@ export function validate_scalar_input(argument) {
         try {
             value = (argument.value == null) ? null : BigInt(argument.value);
         } catch (e) {}
-        let limits = TYPE_LIMITS[type_without_type];
+        let limits = integer_limits(argument.type);
         let message = (type_without_type.startsWith("U")) ? "binary, octal, decimal, or hexadecimal unsigned integer":
                       "signed decimal integer";
 
@@ -108,9 +193,14 @@ export function validate_scalar_input(argument) {
         return true;
     }
     // Floating point types
-    else if ((["F32Type", "F64Type"].indexOf(argument.type.name) !== -1)) {
-        if (isNaN(parseFloat(argument.value))) {
+    else if ((["F32Type", "F64Type"].indexOf(scalar_name) !== -1)) {
+        let value = parseFloat(argument.value);
+        if (isNaN(value)) {
             argument.error = "Supply floating point number";
+            return false;
+        }
+        if (!float_in_range(argument.type, value)) {
+            argument.error = "Supply floating point number in " + range_text(argument.type);
             return false;
         }
         argument.error = "";
@@ -163,13 +253,37 @@ export function validate_array_or_struct_input(argument) {
 }
 
 /**
+ * Validates a vector argument: the number of members may not exceed the maximum size and each member must be valid.
+ * @param argument: vector argument to validate
+ * @return {boolean}: true if valid, false otherwise
+ */
+export function validate_vector_input(argument) {
+    console.assert(is_vector(argument.type), "Validation of vector input not called on vector");
+    let members = Array.isArray(argument.value) ? argument.value : [];
+    let errors = [];
+    if (members.length > argument.type.MAX_SIZE) {
+        errors.push(`Supply at most ${argument.type.MAX_SIZE} members.`);
+    }
+    for (let i = 0; i < members.length; i++) {
+        // Do NOT short-circuit: every member is validated to set its own error
+        if (!validate_input(members[i])) {
+            errors.push(`Error in field/index: ${i}.`);
+        }
+    }
+    argument.error = errors.join(" ");
+    return errors.length === 0;
+}
+
+/**
  * Validate an input argument of any type.
  * @param argument: argument to validate (will be updated with error)
  * @return {boolean}: true if valid, false otherwise
  */
 export function validate_input(argument) {
     let valid = false;
-    if (argument.type.MEMBER_LIST || argument.type.LENGTH) {
+    if (is_vector(argument.type)) {
+        valid = validate_vector_input(argument);
+    } else if (argument.type.MEMBER_LIST || argument.type.LENGTH) {
         valid = validate_array_or_struct_input(argument);
     } else {
         valid = validate_scalar_input(argument);
