@@ -1,5 +1,9 @@
 import platform
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +13,35 @@ from fprime_gds.executables import run_deployment
 
 
 class TestRunDeployment(unittest.TestCase):
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX signals")
+    def test_termination_signal_runs_atexit(self):
+        """A terminated launcher runs its atexit functions, which kill the launched processes"""
+        for name in ("SIGTERM", "SIGHUP"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary_directory:
+                marker = Path(temporary_directory) / "atexit-ran"
+                ready = Path(temporary_directory) / "ready"
+                script = (
+                    "import atexit, pathlib, time\n"
+                    "from fprime_gds.executables.run_deployment import exit_on_termination_signals\n"
+                    f"atexit.register(lambda: pathlib.Path({str(marker)!r}).touch())\n"
+                    "exit_on_termination_signals()\n"
+                    f"pathlib.Path({str(ready)!r}).touch()\n"
+                    "time.sleep(30)\n"
+                )
+                process = subprocess.Popen([sys.executable, "-c", script])
+                try:
+                    for _ in range(100):
+                        if ready.exists():
+                            break
+                        self.assertIsNone(process.poll())
+                        time.sleep(0.1)
+                    signum = getattr(signal, name)
+                    process.send_signal(signum)
+                    self.assertEqual(process.wait(timeout=10), 128 + signum)
+                finally:
+                    process.kill()
+                self.assertTrue(marker.exists())
 
     def test_as_in_installation_instructions(self):
         # Same as the "Testing F´ GDS Installation Via Running HTML GUI" from
