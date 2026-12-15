@@ -4,7 +4,6 @@
 # Runs a deployment. Starts a GUI, a TCPServer, and the deployment application.
 ####
 import os
-import signal
 import sys
 import copy
 import functools
@@ -232,27 +231,11 @@ def launch_plugin(parsed_args, plugin_class_instance):
 BRIDGED_TRANSPORTS = ("zmq", "threaded-tcp-server")
 
 
-def exit_on_termination_signals():
-    """Exit through the interpreter on SIGTERM and SIGHUP
-
-    The launched processes are killed atexit, and atexit does not run when a signal's default action ends the
-    interpreter. Exiting from the handler runs it, so a terminated launcher leaves no process behind.
-    """
-
-    def handler(signum, _frame):
-        sys.exit(128 + signum)
-
-    for name in ("SIGTERM", "SIGHUP"):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), handler)
-
-
 def main():
     """
     Main function used to launch processes.
     """
     parsed_args = parse_args()
-    exit_on_termination_signals()
     launchers = []
 
     # Launch the middleware layer when the GDS owns it (ThreadedTcpServer); ZeroMQ and external transports need none
