@@ -18,9 +18,12 @@ class SeqBinaryWriter:
     Write out the Binary (ASTERIA) form of sequencer file.
     """
 
-    def __init__(self, timebase=0xFFFF):
+    def __init__(self, timebase=None):
         """
         Constructor
+
+        timebase: the time base number to put in the sequence header. None (the default) means
+                  any time base, written as the dictionary's TB_DONT_CARE.
         """
         self.__fd = None
         self.__timebase = timebase
@@ -131,7 +134,14 @@ class SeqBinaryWriter:
         for cmd in seq_cmds_list:
             sequence += self.__binaryCmdRecord(cmd)
         size = len(sequence)
-        tb_txt = "ANY" if self.__timebase == 0xFFFF else hex(self.__timebase)
+        time_base_type = ConfigManager().get_type("TimeBase")
+        if self.__timebase is None:
+            # Any time base: looked up by name, so it fits whatever size the TimeBase enum is
+            time_base = time_base_type("TB_DONT_CARE")
+            tb_txt = "ANY"
+        else:
+            time_base = time_base_type.from_int(self.__timebase)
+            tb_txt = hex(self.__timebase)
 
         print(f"Sequence is {size} bytes with timebase {tb_txt}")
 
@@ -140,7 +150,7 @@ class SeqBinaryWriter:
             size + 4
         ).serialize()  # Write out size of the sequence file in bytes here (U32 in CmdSequencer)
         header += U32Type(num_records).serialize()  # Write number of records (U32 in CmdSequencer)
-        header += ConfigManager().get_type("TimeBase").from_int(self.__timebase).serialize()  # Write time base
+        header += time_base.serialize()  # Write time base
         header += ConfigManager().get_type("FwTimeContextStoreType")(0xFF).serialize()  # write time context
         sequence = header + sequence  # Write the list of command records here
         # compute CRC. Ported from Utils/Hash/libcrc/libcrc.h (update_crc_32)
