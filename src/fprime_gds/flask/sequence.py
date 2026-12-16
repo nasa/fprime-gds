@@ -93,7 +93,7 @@ class SequenceCompiler(flask_restful.Resource):
             thief = StdioTheif()
             with thief:
                 generateSequence(
-                    temp_seq_path, temp_bin_path, self.dictionary, 0xFFFF, cont=True
+                    temp_seq_path, temp_bin_path, self.dictionary, None, cont=True
                 )
             messages += thief.output
             if uplink:

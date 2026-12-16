@@ -47,6 +47,7 @@ def generateSequence(inputFile, outputFile, dictionary, timebase, cont=False):
     Write a binary sequence file from a text sequence file
     @param inputFile: A text input sequence file name (usually a .seq extension)
     @param outputFile: An output binary sequence file name (usually a .bin extension)
+    @param timebase: the time base number for the header, or None for any (TB_DONT_CARE)
     """
 
     # Check for files
@@ -165,7 +166,7 @@ def main():
     )
 
     if args.timebase is None:
-        timebase = 0xFFFF
+        timebase = None  # any time base (TB_DONT_CARE)
     else:
         try:
             timebase = int(args.timebase, 0)

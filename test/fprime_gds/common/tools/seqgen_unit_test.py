@@ -31,7 +31,7 @@ class APITestCases(unittest.TestCase):
             input_sequence,
             output_bin,
             dictionary,
-            0xffff
+            None
         )
         is_equal = filecmp.cmp(output_bin, expected_binary)
         temp_dir.cleanup()
