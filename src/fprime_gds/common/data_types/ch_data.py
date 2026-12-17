@@ -12,6 +12,7 @@ import datetime
 from fprime_gds.common.models.serialize import time_type
 from fprime_gds.common.models.serialize.array_type import ArrayType
 from fprime_gds.common.models.serialize.serializable_type import SerializableType
+from fprime_gds.common.models.serialize.vector_type import VectorType
 
 from fprime_gds.common.data_types import sys_data
 from fprime_gds.common.utils.string_util import format_string_template
@@ -71,7 +72,7 @@ class ChData(sys_data.SysData):
             return template.ch_desc
         temp_val = (
             val_obj.val
-            if not isinstance(val_obj, (SerializableType, ArrayType))
+            if not isinstance(val_obj, (SerializableType, ArrayType, VectorType))
             else val_obj.formatted_val
         )
         fmt_str = template.get_format_str()

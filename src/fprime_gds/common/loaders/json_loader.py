@@ -13,9 +13,12 @@ from fprime_gds.common.models.serialize.array_type import ArrayType
 from fprime_gds.common.models.serialize.bool_type import BoolType
 from fprime_gds.common.models.serialize.enum_type import EnumType
 import fprime_gds.common.models.serialize.numerical_types as numerical_types
+from fprime_gds.common.models.serialize.range_type import RangeType
 from fprime_gds.common.models.serialize.serializable_type import SerializableType
 from fprime_gds.common.models.serialize.string_type import StringType
 from fprime_gds.common.models.serialize.type_base import DictionaryType
+from fprime_gds.common.models.serialize.type_exceptions import TypeException
+from fprime_gds.common.models.serialize.vector_type import VectorType
 
 from fprime_gds.common.utils.string_util import preprocess_fpp_format_str
 from fprime_gds.common.loaders import dict_loader
@@ -86,7 +89,7 @@ class JsonLoader(dict_loader.DictLoader):
 
     def parse_type(self, type_dict: dict) -> DictionaryType:
         """Parses a type entry in the dictionary (e.g. argument of an event) into a BaseType object.
-        This method handles primitive types, strings, and references to type definitions.
+        This method handles primitive types, strings, range types, and references to type definitions.
         Uses a cache to avoid re-parsing types that have already been processed.
 
         For parsing a typeDefinition entry, use parse_type_definition().
@@ -97,6 +100,9 @@ class JsonLoader(dict_loader.DictLoader):
             raise GdsDictionaryParsingException(
                 f"Dictionary entry has no `name` field: {str(type_dict)}"
             )
+
+        if type_dict.get("kind") == "range":
+            return self.construct_range_type(type_name, type_dict)
 
         if type_name in PRIMITIVE_TYPE_MAP:
             return PRIMITIVE_TYPE_MAP[type_name]
@@ -134,7 +140,7 @@ class JsonLoader(dict_loader.DictLoader):
         Args:
             type_def (dict): A dictionary containing the type definition with fields:
                 - qualifiedName: The fully qualified name of the type
-                - kind: The type kind (alias, array, enum, struct)
+                - kind: The type kind (alias, array, vector, enum, struct)
                 - Additional fields specific to each kind
         Returns:
             DictionaryType: An instance of the appropriate DictionaryType subclass
@@ -159,6 +165,9 @@ class JsonLoader(dict_loader.DictLoader):
 
         if type_def.get("kind") == "array":
             return self.construct_array_type(type_name, type_def)
+
+        if type_def.get("kind") == "vector":
+            return self.construct_vector_type(type_name, type_def)
 
         if type_def.get("kind") == "enum":
             return self.construct_enum_type(type_name, type_def)
@@ -220,6 +229,66 @@ class JsonLoader(dict_loader.DictLoader):
         )
         self.parsed_types[type_name] = array_type
         return array_type
+
+    def construct_vector_type(self, type_name: str, qualified_type: dict) -> VectorType:
+        """
+        Constructs a VectorType object based on the given type name and qualified type dictionary.
+        Caches the constructed VectorType object in the parsed_types dictionary.
+
+        Args:
+            type_name (str): The name of the vector type.
+            qualified_type (dict): The qualified type dictionary containing information about the vector type.
+
+        Returns:
+            VectorType: The constructed VectorType object.
+        """
+        try:
+            vector_type = VectorType.construct_type(
+                type_name,
+                self.parse_type(qualified_type["elementType"]),
+                qualified_type["maxSize"],
+                self.parse_type(qualified_type["lengthRepresentationType"]),
+                JsonLoader.preprocess_format_str(
+                    qualified_type.get(
+                        "format", qualified_type["elementType"].get("format", "{}")
+                    )
+                ),
+                qualified_type.get("default"),
+            )
+        except (KeyError, TypeException) as exc:
+            raise GdsDictionaryParsingException(
+                f"Invalid vector type definition {type_name}: {exc}"
+            )
+        self.parsed_types[type_name] = vector_type
+        return vector_type
+
+    def construct_range_type(self, type_name: str, type_dict: dict) -> RangeType:
+        """
+        Constructs a RangeType object from a range type descriptor. A range type descriptor is not a type definition:
+        it appears wherever a type is used, carrying its base type and bounds. An absent bound is unbounded.
+        Caches the constructed RangeType object in the parsed_types dictionary.
+
+        Args:
+            type_name (str): The name of the range type (e.g. "U8 in [0, 10)").
+            type_dict (dict): The range type descriptor.
+
+        Returns:
+            RangeType: The constructed RangeType object.
+        """
+        try:
+            bounds = [
+                None if bound is None else (bound["value"], bound["inclusive"])
+                for bound in (type_dict.get("lowerBound"), type_dict.get("upperBound"))
+            ]
+            range_type = RangeType.construct_type(
+                type_name, self.parse_type(type_dict["baseType"]), *bounds
+            )
+        except (KeyError, TypeError, TypeException, AssertionError) as exc:
+            raise GdsDictionaryParsingException(
+                f"Invalid range type descriptor {type_name}: {exc}"
+            )
+        self.parsed_types[type_name] = range_type
+        return range_type
 
     def construct_serializable_type(
         self, type_name: str, qualified_type: dict

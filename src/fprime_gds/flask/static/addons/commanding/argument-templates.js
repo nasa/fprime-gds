@@ -66,6 +66,37 @@ export let command_array_argument_template = `
 `;
 
 /**
+ * Vector arguments list the current members, each with a remove button, followed by an add button that is available
+ * until the maximum size is reached.
+ */
+export let command_vector_argument_template = `
+<fieldset class="form-row fp-subform fprime-vector-argument">
+    <legend>
+        {{ argument.name + " (" + argument.type.name + ")"}}
+        <small class="text-muted">{{ argument.value.length }} of {{ argument.type.MAX_SIZE }}</small>
+    </legend>
+    <div class="form-row align-items-end" v-for="(pseudo_arg, index) in argument.value">
+        <command-argument :compact="compact" :argument="pseudo_arg"></command-argument>
+        <div class="form-group col-auto">
+            <button type="button" class="btn btn-sm btn-outline-danger fprime-vector-remove"
+                    :title="'Remove ' + pseudo_arg.name" v-on:click="removeMember(index)">
+                <i class="fas fa-minus"></i>
+            </button>
+        </div>
+    </div>
+    <div class="form-row">
+        <div class="form-group col-auto">
+            <button type="button" class="btn btn-sm btn-outline-secondary fprime-vector-add"
+                    :disabled="argument.value.length >= argument.type.MAX_SIZE" v-on:click="addMember">
+                <i class="fas fa-plus"></i> Add member
+            </button>
+        </div>
+    </div>
+    <div class="form-row fp-error">{{ argument.error }}</div>
+</fieldset>
+`;
+
+/**
  * Scalar argument own the actual input data. Therefore, they print the necessary label, input box/dropdown, etc. Note:
  * enumerations are handled here as they represent a single scalar input.
  */
@@ -74,6 +105,7 @@ export let command_scalar_argument_template = `
     <div class="form-group col-md-6">
         <label :for="argument.name" class="control-label font-weight-bold">
             {{ argument.name + ((argument.description != null) ? ": " + argument.description : "") }}
+            <small v-if="rangeText" class="text-muted fprime-range-hint">{{ rangeText }}</small>
         </label>
         <command-bool-argument v-if="argument.type.name == 'BoolType'" :argument="argument"></command-bool-argument>
         <command-enum-argument v-else-if="argument.type.ENUM_DICT" :argument="argument"></command-enum-argument>
@@ -86,11 +118,13 @@ export let command_scalar_argument_template = `
 `;
 
 /**
- * Command arguments have inherently three options: array, serializable, or scalar. Arrays and serializables are
- * recursive in that they will use this component within their templates.
+ * Command arguments have inherently four options: vector, array, serializable, or scalar. Vectors, arrays and
+ * serializables are recursive in that they will use this component within their templates.
  */
 export let command_argument_template = `
-<command-array-argument v-if="argument.type.LENGTH" :argument="argument" :compact="compact">
+<command-vector-argument v-if="argument.type.MAX_SIZE != null" :argument="argument" :compact="compact">
+</command-vector-argument>
+<command-array-argument v-else-if="argument.type.LENGTH" :argument="argument" :compact="compact">
 </command-array-argument>
 <command-serializable-argument v-else-if="argument.type.MEMBER_LIST" :argument="argument" :compact="compact">
 </command-serializable-argument>

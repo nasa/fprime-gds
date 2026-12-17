@@ -7,7 +7,7 @@
  */
 import {_datastore} from "../../js/datastore.js";
 import {_loader} from "../../js/loader.js";
-import {find_case_insensitive, validate_input} from "../../js/validate.js"
+import {find_case_insensitive, is_vector, validate_input} from "../../js/validate.js"
 import {
     clear_argument,
     command_argument_assignment_helper,
@@ -58,8 +58,8 @@ function command_assignment_helper(desired_command_name, desired_command_args, p
 function serialize_arg(argument) {
     let squashed = squashify_argument(argument);
 
-    // Serializables and arrays must be put into a JSON string
-    if (argument.type.MEMBER_LIST || argument.type.LENGTH) {
+    // Serializables, arrays and vectors must be put into a JSON string
+    if (argument.type.MEMBER_LIST || argument.type.LENGTH || is_vector(argument.type)) {
         squashed = JSON.stringify(squashed);
     }
     return squashed;

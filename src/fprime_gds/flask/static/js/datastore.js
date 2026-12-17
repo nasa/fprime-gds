@@ -8,7 +8,7 @@
  */
 import {config} from "./config_init.js";
 import {setConfig} from "./config.js";
-import {_validator} from "./validate.js";
+import {_validator, is_vector} from "./validate.js";
 import {_settings} from "./settings.js";
 import {_loader} from "./loader.js";
 import {_performance} from "./performance.js";
@@ -285,7 +285,8 @@ class DataStore {
      * @param argument: argument to set up.
      */
     setupCommandArgument(argument) {
-        let inputValue = argument.value || null;
+        // Zero is a legitimate default (e.g. array and vector members), only missing or blank values are cleared
+        let inputValue = (argument.value === undefined || argument.value === "") ? null : argument.value;
         argument.error = "";
         argument.value = inputValue;
         // Enums are initialized prioritizing: (1) supplied value, (2) type default, (3) first value
@@ -301,6 +302,23 @@ class DataStore {
         // Booleans are initialized to True
         else if (argument.type.name === "BoolType") {
             argument.value = "True";
+        }
+        // Vectors expand to one pseudo-argument per member: supplied value, type default, or empty
+        else if (is_vector(argument.type)) {
+            let values = [];
+            if (Array.isArray(inputValue)) {
+                values = inputValue;
+            } else if (Array.isArray(argument.type.DEFAULT)) {
+                values = argument.type.DEFAULT;
+            }
+            argument.value = values.map((value, index) => {
+                return this.setupCommandArgument({
+                    "description": null,
+                    "name": argument.name + "[" + index + "]",
+                    "type": argument.type.MEMBER_TYPE,
+                    "value": value,
+                });
+            });
         }
         // Arrays expand to a set length of N pseudo-arguments
         else if (argument.type.LENGTH) {

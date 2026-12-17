@@ -14,8 +14,8 @@
  * When a channel has nothing to display, then the field is kept blank and does not recurse.
  */
 export let channel_render_template = `
-<span v-if="!(type?.LENGTH || type?.MEMBER_LIST)">{{ displayText }}</span>
-<table v-else-if="type?.LENGTH || type?.MEMBER_LIST" class="embedded_table table">
+<span v-if="!(type?.LENGTH || type?.MEMBER_LIST || type?.MAX_SIZE != null)">{{ displayText }}</span>
+<table v-else class="embedded_table table">
     <thead>
         <tr>
             <th>

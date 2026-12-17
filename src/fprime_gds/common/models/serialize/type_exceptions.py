@@ -32,8 +32,8 @@ class AbstractMethodException(TypeException):
 class TypeRangeException(TypeException):
     """Value is out of range"""
 
-    def __init__(self, val):
-        super().__init__(f"Value {str(val)} out of range!")
+    def __init__(self, val, detail=None):
+        super().__init__(f"Value {str(val)} out of range!" + (f" {detail}" if detail else ""))
 
 
 class StringSizeException(TypeException):
@@ -56,6 +56,15 @@ class ArrayLengthException(TypeException):
     def __init__(self, arr_type, expected_len, actual_len):
         super().__init__(
             f"Array type {arr_type} is of length {expected_len}, actual length {actual_len} found!"
+        )
+
+
+class VectorSizeException(TypeException):
+    """Vector holds more members than its maximum size"""
+
+    def __init__(self, vector_type, size, max_size):
+        super().__init__(
+            f"Vector type {vector_type} holds at most {max_size} members, {size} supplied!"
         )
 
 
