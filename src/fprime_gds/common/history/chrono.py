@@ -155,8 +155,9 @@ class ChronologicalHistory(History):
     @staticmethod
     def __insert_chrono(data_object, ordered):
         """
-        traverses the existing order (back to front) and inserts the data object in the correct
-        position chronologically.
+        inserts the data object in the correct position chronologically. The position is found
+        with a binary search, so the cost does not grow linearly with the size of the history when
+        data arrives out of order.
         Args:
             data_object: an item to insert in the history. Must have a get_time() method.
             ordered: a list to insert the item into.
@@ -164,17 +165,22 @@ class ChronologicalHistory(History):
             the index that the item was inserted at (int)
         """
         data_time = data_object.get_time()
-        # Iterate backwards by index to avoid copying to a list:
-        # In-order arrivals stop at the last element, making the common case O(1)
-        for i in range(len(ordered) - 1, -1, -1):
-            # Note: for events with the exact same time, this should default to the order received from downlink
-            #       and as such the data item should be treated as newer because it was received later.
-            if ordered[i].get_time() <= data_time:
-                ordered.insert(i + 1, data_object)
-                return i + 1
-        # If the data object is the earliest in the list or the list was empty
-        ordered.insert(0, data_object)
-        return 0
+        # In-order arrivals append at the end, making the common case O(1)
+        if not ordered or ordered[-1].get_time() <= data_time:
+            ordered.append(data_object)
+            return len(ordered) - 1
+        # Out-of-order arrivals binary search for the position after the last item that is not newer.
+        # Note: for events with the exact same time, this should default to the order received from downlink
+        #       and as such the data item should be treated as newer because it was received later.
+        low, high = 0, len(ordered) - 1
+        while low < high:
+            mid = (low + high) // 2
+            if ordered[mid].get_time() <= data_time:
+                low = mid + 1
+            else:
+                high = mid
+        ordered.insert(low, data_object)
+        return low
 
     def __clear_list(self, start, ordered):
         """

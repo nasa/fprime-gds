@@ -8,6 +8,7 @@ import atexit
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -40,6 +41,26 @@ class AppWrapperException(Exception):
     """
     An exception occurred while tying to start the app wrapper. This will encapsulate that message.
     """
+
+
+def exit_on_termination_signals():
+    """Exit through the interpreter on SIGTERM and SIGHUP
+
+    Functions registered atexit do not run when a signal's default action ends the interpreter, so a terminated
+    launcher would leave its child processes behind. Exiting from a handler runs them. A signal whose handling was
+    already changed (a handler of the caller, SIGHUP ignored by nohup) is left as it is, and nothing is installed
+    outside of the main thread, where Python does not allow it.
+    """
+
+    def handler(signum, _frame):
+        sys.exit(128 + signum)
+
+    if threading.current_thread() is not threading.main_thread():
+        return
+    for name in ("SIGTERM", "SIGHUP"):
+        signum = getattr(signal, name, None)
+        if signum is not None and signal.getsignal(signum) == signal.SIG_DFL:
+            signal.signal(signum, handler)
 
 
 def register_process_assassin(process, log=None):
@@ -83,6 +104,7 @@ def register_process_assassin(process, log=None):
             pass
 
     atexit.register(assassin)
+    exit_on_termination_signals()
 
 
 def run_wrapped_application(
