@@ -1273,7 +1273,8 @@ class FileTransferPluginParser(PluginArgumentParser):
 
     def __init__(self):
         """Initialization"""
-        # Added here to ensure the call to Plugins does not interfere with the full plugin system
+        # Added here to ensure the call to Plugins does not interfere with the full plugin system. The pipeline only
+        # uses the selection of this parser (args.file_transfer), never that of the full plugin system.
         super().__init__(Plugins(["file_transfer"]))
 
     def handle_arguments(self, args, **kwargs):
@@ -1329,6 +1330,8 @@ class StandardPipelineParser(CompositeParser):
     @staticmethod
     def pipeline_factory(args_ns, pipeline=None) -> StandardPipeline:
         """A factory of the standard pipeline given the handled arguments"""
+        # Arguments not handled by FileTransferPluginParser select the F Prime file protocol
+        file_transfer = getattr(args_ns, "file_transfer", None)
         pipeline_arguments = {
             "config": ConfigManager.get_instance(),
             "dictionaries": args_ns.dictionaries,
@@ -1337,7 +1340,7 @@ class StandardPipelineParser(CompositeParser):
             "data_logging_enabled": not args_ns.disable_data_logging,
             "cooldown": args_ns.file_uplink_cooldown,
             "chunk": args_ns.file_uplink_chunk_size,
-            "filing": args_ns.file_transfer(),
+            "filing": file_transfer() if file_transfer else None,
         }
         pipeline = pipeline if pipeline else StandardPipeline()
         pipeline.transport_implementation = args_ns.connection_transport

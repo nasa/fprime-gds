@@ -202,7 +202,10 @@ pipeline, which the web UI, `fprime-cli` and the integration test API use. The b
 file protocol. A plugin subclasses `Filing` (`fprime_gds.common.pipeline.files`), overrides `get_name`,
 `setup_file_handling` and the `uplinker` and `downlinker` properties, and returns itself from
 `register_file_transfer_plugin`. File data stays in F´ file packets: `FileEncoder` frames raw `bytes` as-is, and
-`FileDecoder` forwards packets undecoded when its `passthrough` attribute is set.
+`FileDecoder` forwards packets undecoded when its `passthrough` attribute is set. Each process that builds the
+standard pipeline (web UI, each `fprime-cli` call, test API, GDS apps) creates and sets up its own plugin instance,
+thus a plugin that transmits protocol responses must tolerate several instances on one link. Packaging, entry-point
+registration and plugin arguments are those of the other plugin categories.
 
 ### Framing Plugins
 Framing plugins (`--framing-selection`) frame uplink data and deframe downlink

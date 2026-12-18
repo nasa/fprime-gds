@@ -2,7 +2,8 @@
 @brief Encoder for file data
 
 This encoder takes in file objects, serializes them, and sends the results
-to all registered senders.
+to all registered senders. Already encoded bytes (other file protocols) are
+sent as the data of the same packet, without serialization.
 
 Serialized command format:
     +--------------------------------+          -
@@ -73,16 +74,16 @@ class FileEncoder(encoder.Encoder):
         """
         super().__init__()
 
-    def encode_api(self, data: FilePacket | bytes) -> bytes:
+    def encode_api(self, data: FilePacket | bytes | bytearray | memoryview) -> bytes:
         """
         Encodes file data and adds the file packet framing. This will allow the data to be sent out.
 
         :param data: FilePacket type to send, or already encoded bytes (e.g. a CFDP PDU) to frame as-is.
         :return: encoded bytes data
         """
-        if isinstance(data, bytes):
+        if isinstance(data, (bytes, bytearray, memoryview)):
             # Raw bytes (e.g. a CFDP PDU) are already encoded and only need the file packet framing
-            out_data = data
+            out_data = bytes(data)
         else:
             out_data = self.encode_file_packet(data)
         descriptor_obj = ConfigManager().get_type("ComCfg.Apid")("FW_PACKET_FILE")
