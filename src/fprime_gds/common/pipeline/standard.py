@@ -77,7 +77,7 @@ class StandardPipeline:
         :param packet_spec: location of packetized telemetry XML specification.
         :param cooldown: cooldown period between file uplink packets
         :param chunk: size of the data payload for a file uplink
-        :param filing: Filing object ("filing" plugin) to use. Defaults to the F Prime file protocol.
+        :param filing: Filing object ("file_transfer" plugin) to use. Defaults to the F Prime file protocol.
         """
         if filing is not None:
             self.__filing = filing

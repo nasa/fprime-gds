@@ -46,10 +46,20 @@ import struct
 from fprime_gds.common.models.serialize.numerical_types import U32Type
 from fprime_gds.constants import DATA_ENCODING
 
-from fprime_gds.common.data_types.file_data import FilePacketType
+from fprime_gds.common.data_types.file_data import (
+    CancelPacketData,
+    DataPacketData,
+    EndPacketData,
+    FilePacketType,
+    StartPacketData,
+)
 from fprime_gds.common.utils.config_manager import ConfigManager
 
 from . import encoder
+
+
+# Packets of the F Prime file protocol
+FilePacket = StartPacketData | DataPacketData | EndPacketData | CancelPacketData
 
 
 class FileEncoder(encoder.Encoder):
@@ -63,13 +73,31 @@ class FileEncoder(encoder.Encoder):
         """
         super().__init__()
 
-    def encode_api(self, data):
+    def encode_api(self, data: FilePacket | bytes) -> bytes:
         """
-        Encodes specific file packets. This will allow the data to be sent out.
+        Encodes file data and adds the file packet framing. This will allow the data to be sent out.
 
-        :param data: FilePacket type to send.
+        :param data: FilePacket type to send, or already encoded bytes (e.g. a CFDP PDU) to frame as-is.
         :return: encoded bytes data
         """
+        if isinstance(data, bytes):
+            # Raw bytes (e.g. a CFDP PDU) are already encoded and only need the file packet framing
+            out_data = data
+        else:
+            out_data = self.encode_file_packet(data)
+        descriptor_obj = ConfigManager().get_type("ComCfg.Apid")("FW_PACKET_FILE")
+        length_obj = ConfigManager().get_config("msg_len")()
+        length_obj.val = descriptor_obj.getSize() + len(out_data)
+        header = (
+            U32Type(0x5A5A5A5A).serialize()
+            + length_obj.serialize()
+            + descriptor_obj.serialize()
+        )
+        return header + out_data
+
+    @staticmethod
+    def encode_file_packet(data: FilePacket) -> bytes:
+        """Encodes a packet of the F Prime file protocol, without framing"""
         out_data = struct.pack(">BI", int(data.packetType.value), data.seqID)
         # Packet Type determines the variables following the seqID
         if data.packetType == FilePacketType.START:
@@ -87,12 +115,4 @@ class FileEncoder(encoder.Encoder):
         elif data.packetType != FilePacketType.CANCEL:
             msg = f"Invalid packet type found while encoding: {data.packetType}"
             raise Exception(msg)
-        descriptor_obj = ConfigManager().get_type("ComCfg.Apid")("FW_PACKET_FILE")
-        length_obj = ConfigManager().get_config("msg_len")()
-        length_obj.val = descriptor_obj.getSize() + len(out_data)
-        header = (
-            U32Type(0x5A5A5A5A).serialize()
-            + length_obj.serialize()
-            + descriptor_obj.serialize()
-        )
-        return header + out_data
+        return out_data

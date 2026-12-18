@@ -24,6 +24,8 @@ from fprime_gds.common.communication.adapters.base import NoneAdapter
 from fprime_gds.common.communication.adapters.uart import SerialAdapter
 from fprime_gds.common.communication.framing import FramerDeframer, FpFramerDeframer
 from fprime_gds.common.communication.bridge.framing import NoOpFramerDeframer
+from fprime_gds.common.decoders.file_decoder import FileDecoder
+from fprime_gds.common.encoders.file_encoder import FileEncoder
 from fprime_gds.common.pipeline.files import Filing
 from fprime_gds.common.pipeline.standard import StandardPipeline
 from fprime_gds.executables.cli import ParserBase, PluginArgumentParser
@@ -577,7 +579,7 @@ def test_standard_app_with_non_defaults(start_up):
 
 
 class OtherFiling(Filing):
-    """A good filing plugin, supplying another file uplinker and downlinker"""
+    """A good file_transfer plugin, supplying another file uplinker and downlinker"""
 
     def setup_file_handling(self, *_, **__):
         """Sets up nothing"""
@@ -589,25 +591,33 @@ class OtherFiling(Filing):
 
     @classmethod
     @gds_plugin_implementation
-    def register_filing_plugin(cls):
+    def register_file_transfer_plugin(cls):
         """Register this plugin"""
         return cls
 
 
-def test_filing_plugin(tmp_path):
-    """Tests the F Prime file protocol is the default filing plugin, and the pipeline uses the selected one"""
+def test_file_transfer_plugin(tmp_path):
+    """Tests the F Prime file protocol is the default file_transfer plugin, and the pipeline uses the selected one"""
     selected = {}
-    for arguments in [(), ("--filing-selection", "other")]:
-        system = Plugins(["filing"])
+    for arguments in [(), ("--file-transfer-selection", "other")]:
+        system = Plugins(["file_transfer"])
         system.register_plugin(OtherFiling)
         ParserBase.parse_args([PluginArgumentParser(system)], arguments=list(arguments))
-        selected[arguments] = system.get_selected_class("filing")()
+        selected[arguments] = system.get_selected_class("file_transfer")()
     assert type(selected[()]) is Filing
-    filing = selected[("--filing-selection", "other")]
+    filing = selected[("--file-transfer-selection", "other")]
     assert type(filing) is OtherFiling
     pipeline = StandardPipeline()
     pipeline.setup(None, MagicMock(), str(tmp_path), data_logging_enabled=False, filing=filing)
     assert pipeline.files is filing
+
+
+def test_file_coders_carry_raw_bytes():
+    """Tests the file encoder frames raw bytes and the file decoder forwards them, as other file protocols need"""
+    decoder = FileDecoder()
+    decoder.passthrough = True
+    assert decoder.decode_api(b"\x01\x02\x03") == [b"\x01\x02\x03"]
+    assert FileEncoder().encode_api(b"\x01\x02\x03").hex() == "5a5a5a5a000000050003010203"
 
 
 def main():
