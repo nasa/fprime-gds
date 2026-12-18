@@ -235,6 +235,7 @@ class Plugins(object):
         if cls.PLUGIN_METADATA is None:
             from fprime_gds.executables.apps import GdsFunction, GdsApp
             from fprime_gds.common.handlers import DataHandlerPlugin
+            from fprime_gds.common.pipeline.files import Filing
             from fprime_gds.common.communication.framing import (
                 FramerDeframer,
                 FpFramerDeframer,
@@ -294,6 +295,11 @@ class Plugins(object):
                         ]
                         if adapter is not None
                     ],
+                },
+                "filing": {
+                    "class": Filing,
+                    "type": PluginType.SELECTION,
+                    "built-in": [Filing],
                 },
                 "gds_function": {
                     "class": GdsFunction,

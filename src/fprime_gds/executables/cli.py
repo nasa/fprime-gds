@@ -741,6 +741,7 @@ class PluginArgumentParser(ParserBase):
     FPRIME_CHOICES = {
         "framing": "space-packet-space-data-link",
         "communication": "ip",
+        "filing": "fprime",
     }
 
     def __init__(self, plugin_system: Plugins = None):
@@ -1267,6 +1268,21 @@ class FileHandlingParser(ParserBase):
         return args
 
 
+class FilingPluginParser(PluginArgumentParser):
+    """Parser selecting the "filing" plugin of the standard pipeline"""
+
+    def __init__(self):
+        """Initialization"""
+        # Added here to ensure the call to Plugins does not interfere with the full plugin system
+        super().__init__(Plugins(["filing"]))
+
+    def handle_arguments(self, args, **kwargs):
+        """Handle arguments as parsed, keeping the selected plugin for the pipeline factory"""
+        args = super().handle_arguments(args, **kwargs)
+        args.filing = self.plugin_system.get_selected_class("filing")
+        return args
+
+
 class HistoryParser(ParserBase):
     """Parser for the pipeline's in-memory history behavior"""
 
@@ -1298,6 +1314,7 @@ class StandardPipelineParser(CompositeParser):
         DictionaryParser,
         HashFileParser,
         FileHandlingParser,
+        FilingPluginParser,
         MiddleWareParser,
         LogDeployParser,
         HistoryParser,
@@ -1320,6 +1337,7 @@ class StandardPipelineParser(CompositeParser):
             "data_logging_enabled": not args_ns.disable_data_logging,
             "cooldown": args_ns.file_uplink_cooldown,
             "chunk": args_ns.file_uplink_chunk_size,
+            "filing": args_ns.filing(),
         }
         pipeline = pipeline if pipeline else StandardPipeline()
         pipeline.transport_implementation = args_ns.connection_transport

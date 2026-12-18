@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from typing import Dict, Tuple
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -23,6 +24,7 @@ from fprime_gds.common.communication.adapters.base import NoneAdapter
 from fprime_gds.common.communication.adapters.uart import SerialAdapter
 from fprime_gds.common.communication.framing import FramerDeframer, FpFramerDeframer
 from fprime_gds.common.communication.bridge.framing import NoOpFramerDeframer
+from fprime_gds.common.pipeline.files import Filing
 from fprime_gds.common.pipeline.standard import StandardPipeline
 from fprime_gds.executables.cli import ParserBase, PluginArgumentParser
 from fprime_gds.executables.apps import GdsFunction, GdsApp, GdsStandardApp
@@ -572,6 +574,40 @@ def test_standard_app_with_non_defaults(start_up):
         expected_lines[3] in lines
     ), "Test argument with overridden default not passed"
     assert expected_lines == lines, "Ordering of lines not correct"
+
+
+class OtherFiling(Filing):
+    """A good filing plugin, supplying another file uplinker and downlinker"""
+
+    def setup_file_handling(self, *_, **__):
+        """Sets up nothing"""
+
+    @classmethod
+    def get_name(cls):
+        """Name of this plugin"""
+        return "other"
+
+    @classmethod
+    @gds_plugin_implementation
+    def register_filing_plugin(cls):
+        """Register this plugin"""
+        return cls
+
+
+def test_filing_plugin(tmp_path):
+    """Tests the F Prime file protocol is the default filing plugin, and the pipeline uses the selected one"""
+    selected = {}
+    for arguments in [(), ("--filing-selection", "other")]:
+        system = Plugins(["filing"])
+        system.register_plugin(OtherFiling)
+        ParserBase.parse_args([PluginArgumentParser(system)], arguments=list(arguments))
+        selected[arguments] = system.get_selected_class("filing")()
+    assert type(selected[()]) is Filing
+    filing = selected[("--filing-selection", "other")]
+    assert type(filing) is OtherFiling
+    pipeline = StandardPipeline()
+    pipeline.setup(None, MagicMock(), str(tmp_path), data_logging_enabled=False, filing=filing)
+    assert pipeline.files is filing
 
 
 def main():
