@@ -585,7 +585,7 @@ def test_standard_app_with_non_defaults(start_up):
 
 
 class OtherFiling(Filing):
-    """A good file_transfer plugin, supplying another file uplinker and downlinker"""
+    """A good filetransfer plugin, supplying another file uplinker and downlinker"""
 
     def setup_file_handling(self, *args, **kwargs):
         """Sets up nothing, but records the call"""
@@ -598,21 +598,21 @@ class OtherFiling(Filing):
 
     @classmethod
     @gds_plugin_implementation
-    def register_file_transfer_plugin(cls):
+    def register_filetransfer_plugin(cls):
         """Register this plugin"""
         return cls
 
 
-def test_file_transfer_plugin(tmp_path):
-    """Tests the F Prime file protocol is the default file_transfer plugin, and the pipeline uses the selected one"""
+def test_filetransfer_plugin(tmp_path):
+    """Tests the F Prime file protocol is the default filetransfer plugin, and the pipeline uses the selected one"""
     selected = {}
-    for arguments in [(), ("--file-transfer-selection", "other")]:
-        system = Plugins(["file_transfer"])
+    for arguments in [(), ("--filetransfer-selection", "other")]:
+        system = Plugins(["filetransfer"])
         system.register_plugin(OtherFiling)
         ParserBase.parse_args([PluginArgumentParser(system)], arguments=list(arguments))
-        selected[arguments] = system.get_selected_class("file_transfer")()
+        selected[arguments] = system.get_selected_class("filetransfer")()
     assert type(selected[()]) is Filing
-    filing = selected[("--file-transfer-selection", "other")]
+    filing = selected[("--filetransfer-selection", "other")]
     assert type(filing) is OtherFiling
     pipeline = StandardPipeline()
     assert type(pipeline.files) is Filing
@@ -624,23 +624,23 @@ def test_file_transfer_plugin(tmp_path):
     assert kwargs == {"cooldown": 1, "chunk": 2}
 
 
-@pytest.mark.parametrize("arguments, expected", [([], Filing), (["--file-transfer-selection", "other"], OtherFiling)])
-def test_file_transfer_selection_reaches_pipeline(monkeypatch, arguments, expected):
-    """Tests the file_transfer plugin selected on the command line is the one the pipeline factory sets up"""
-    system = Plugins(["file_transfer"])
+@pytest.mark.parametrize("arguments, expected", [([], Filing), (["--filetransfer-selection", "other"], OtherFiling)])
+def test_filetransfer_selection_reaches_pipeline(monkeypatch, arguments, expected):
+    """Tests the filetransfer plugin selected on the command line is the one the pipeline factory sets up"""
+    system = Plugins(["filetransfer"])
     system.register_plugin(OtherFiling)
     monkeypatch.setattr("fprime_gds.executables.cli.Plugins", lambda categories: system)
     args_ns = MagicMock()
-    args_ns.file_transfer = ParserBase.parse_args([FileTransferPluginParser], arguments=arguments)[0].file_transfer
+    args_ns.filetransfer = ParserBase.parse_args([FileTransferPluginParser], arguments=arguments)[0].filetransfer
     pipeline = MagicMock()
     StandardPipelineParser.pipeline_factory(args_ns, pipeline)
     assert type(pipeline.setup.call_args.kwargs["filing"]) is expected
 
 
 def test_pipeline_factory_defaults_to_fprime_file_protocol():
-    """Tests arguments that select no file_transfer plugin leave the pipeline with its F Prime file protocol"""
+    """Tests arguments that select no filetransfer plugin leave the pipeline with its F Prime file protocol"""
     args_ns, pipeline = MagicMock(), MagicMock()
-    del args_ns.file_transfer
+    del args_ns.filetransfer
     StandardPipelineParser.pipeline_factory(args_ns, pipeline)
     assert pipeline.setup.call_args.kwargs["filing"] is None
 

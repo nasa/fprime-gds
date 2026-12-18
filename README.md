@@ -197,11 +197,11 @@ the `set_*` methods, but it is recommended to use the `DictionaryParser` class
 to automatically load FSW dictionary data into the config manager.
 
 ### File Transfer Plugins
-File transfer plugins (`--file-transfer-selection`) supply the file uplinker and downlinker of the standard
+File transfer plugins (`--filetransfer-selection`) supply the file uplinker and downlinker of the standard
 pipeline, which the web UI, `fprime-cli` and the integration test API use. The built-in `fprime` plugin is the F´
 file protocol. A plugin subclasses `Filing` (`fprime_gds.common.pipeline.files`), overrides `get_name`,
 `setup_file_handling` and the `uplinker` and `downlinker` properties, and returns itself from
-`register_file_transfer_plugin`. File data stays in F´ file packets: `FileEncoder` frames raw `bytes` as-is, and
+`register_filetransfer_plugin`. File data stays in F´ file packets: `FileEncoder` frames raw `bytes` as-is, and
 `FileDecoder` forwards packets undecoded when its `passthrough` attribute is set. Each process that builds the
 standard pipeline (web UI, each `fprime-cli` call, test API, GDS apps) creates and sets up its own plugin instance,
 thus a plugin that transmits protocol responses must tolerate several instances on one link. Packaging, entry-point

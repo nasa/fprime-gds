@@ -296,7 +296,7 @@ class Plugins(object):
                         if adapter is not None
                     ],
                 },
-                "file_transfer": {
+                "filetransfer": {
                     "class": Filing,
                     "type": PluginType.SELECTION,
                     "built-in": [Filing],
