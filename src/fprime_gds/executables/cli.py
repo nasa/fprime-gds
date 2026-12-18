@@ -743,9 +743,10 @@ class PluginArgumentParser(ParserBase):
     FPRIME_CHOICES = {
         "framing": "space-packet-space-data-link",
         "communication": "ip",
+        "filetransfer": "fprime",
         "data_transport": "zmq",
     }
-    SINGLETON_EXCLUDED_CATEGORIES = ("data_transport",)
+    SINGLETON_EXCLUDED_CATEGORIES = ("data_transport", "filetransfer")
 
     def __init__(self, plugin_system: Plugins = None):
         """Initialize the plugin information for this parser
@@ -754,7 +755,8 @@ class PluginArgumentParser(ParserBase):
         the system plugin singleton, which is configured elsewhere.
         """
         # Accept the supplied plugin system defaulting to the global singleton. Categories owned by a dedicated parser
-        # (data_transport is owned by MiddleWareParser) are skipped on the singleton so they are bound exactly once.
+        # (data_transport by MiddleWareParser, filetransfer by FileTransferPluginParser) are skipped on the singleton so
+        # they are bound exactly once.
         excluded = self.SINGLETON_EXCLUDED_CATEGORIES if plugin_system is None else ()
         self.plugin_system = plugin_system if plugin_system else Plugins.system()
         self._plugin_map = {
@@ -1332,6 +1334,22 @@ class FileHandlingParser(ParserBase):
         return args
 
 
+class FileTransferPluginParser(PluginArgumentParser):
+    """Parser selecting the "filetransfer" plugin of the standard pipeline"""
+
+    def __init__(self):
+        """Initialization"""
+        # Added here to ensure the call to Plugins does not interfere with the full plugin system. The pipeline only
+        # uses the selection of this parser (args.filetransfer_class), never that of the full plugin system.
+        super().__init__(Plugins(["filetransfer"]))
+
+    def handle_arguments(self, args, **kwargs):
+        """Handle arguments as parsed, keeping the selected plugin for the pipeline factory"""
+        args = super().handle_arguments(args, **kwargs)
+        args.filetransfer_class = self.plugin_system.get_selected_class("filetransfer")
+        return args
+
+
 class HistoryParser(ParserBase):
     """Parser for the pipeline's in-memory history behavior"""
 
@@ -1363,6 +1381,7 @@ class StandardPipelineParser(CompositeParser):
         DictionaryParser,
         HashFileParser,
         FileHandlingParser,
+        FileTransferPluginParser,
         MiddleWareParser,
         LogDeployParser,
         HistoryParser,
@@ -1382,6 +1401,8 @@ class StandardPipelineParser(CompositeParser):
     @staticmethod
     def pipeline_factory(args_ns, pipeline=None) -> StandardPipeline:
         """A factory of the standard pipeline given the handled arguments"""
+        # Arguments not handled by FileTransferPluginParser select the F Prime file protocol
+        filetransfer_class = getattr(args_ns, "filetransfer_class", None)
         pipeline_arguments = {
             "config": ConfigManager.get_instance(),
             "dictionaries": args_ns.dictionaries,
@@ -1390,6 +1411,7 @@ class StandardPipelineParser(CompositeParser):
             "data_logging_enabled": not args_ns.disable_data_logging,
             "cooldown": args_ns.file_uplink_cooldown,
             "chunk": args_ns.file_uplink_chunk_size,
+            "filing": filetransfer_class() if filetransfer_class else None,
         }
         pipeline = pipeline if pipeline else StandardPipeline()
         pipeline.transport_implementation = args_ns.connection_transport

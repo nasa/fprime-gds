@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from typing import Dict, Tuple
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -23,8 +24,17 @@ from fprime_gds.common.communication.adapters.base import NoneAdapter
 from fprime_gds.common.communication.adapters.uart import SerialAdapter
 from fprime_gds.common.communication.framing import FramerDeframer, FpFramerDeframer
 from fprime_gds.common.communication.bridge.framing import NoOpFramerDeframer
+from fprime_gds.common.decoders.file_decoder import FileDecoder
+from fprime_gds.common.encoders.file_encoder import FileEncoder
+from fprime_gds.common.pipeline.files import Filing
 from fprime_gds.common.pipeline.standard import StandardPipeline
-from fprime_gds.executables.cli import ParserBase, PluginArgumentParser
+from fprime_gds.common.data_types.file_data import DataPacketData, StartPacketData
+from fprime_gds.executables.cli import (
+    FileTransferPluginParser,
+    ParserBase,
+    PluginArgumentParser,
+    StandardPipelineParser,
+)
 from fprime_gds.executables.apps import GdsFunction, GdsApp, GdsStandardApp
 from fprime_gds.plugin.definitions import gds_plugin_implementation, gds_plugin
 from fprime_gds.plugin.system import Plugins
@@ -572,6 +582,91 @@ def test_standard_app_with_non_defaults(start_up):
         expected_lines[3] in lines
     ), "Test argument with overridden default not passed"
     assert expected_lines == lines, "Ordering of lines not correct"
+
+
+class OtherFiling(Filing):
+    """A good filetransfer plugin, supplying another file uplinker and downlinker"""
+
+    def setup_file_handling(self, *args, **kwargs):
+        """Sets up nothing, but records the call"""
+        self.setup_arguments = (args, kwargs)
+
+    @classmethod
+    def get_name(cls):
+        """Name of this plugin"""
+        return "other"
+
+    @classmethod
+    @gds_plugin_implementation
+    def register_filetransfer_plugin(cls):
+        """Register this plugin"""
+        return cls
+
+
+def test_filetransfer_plugin(tmp_path):
+    """Tests the F Prime file protocol is the default filetransfer plugin, and the pipeline uses the selected one"""
+    selected = {}
+    for arguments in [(), ("--filetransfer-selection", "other")]:
+        system = Plugins(["filetransfer"])
+        system.register_plugin(OtherFiling)
+        ParserBase.parse_args([PluginArgumentParser(system)], arguments=list(arguments))
+        selected[arguments] = system.get_selected_class("filetransfer")()
+    assert type(selected[()]) is Filing
+    filing = selected[("--filetransfer-selection", "other")]
+    assert type(filing) is OtherFiling
+    pipeline = StandardPipeline()
+    assert type(pipeline.files) is Filing
+    pipeline.setup(None, MagicMock(), str(tmp_path), data_logging_enabled=False, cooldown=1, chunk=2, filing=filing)
+    assert pipeline.files is filing
+    args, kwargs = filing.setup_arguments
+    coders = pipeline.coders
+    assert args[1:4] == (coders.file_encoder, coders.file_decoder, pipeline.distributor)
+    assert kwargs == {"cooldown": 1, "chunk": 2}
+
+
+@pytest.mark.parametrize("arguments, expected", [([], Filing), (["--filetransfer-selection", "other"], OtherFiling)])
+def test_filetransfer_selection_reaches_pipeline(monkeypatch, arguments, expected):
+    """Tests the filetransfer plugin selected on the command line is the one the pipeline factory sets up"""
+    system = Plugins(["filetransfer"])
+    system.register_plugin(OtherFiling)
+    monkeypatch.setattr("fprime_gds.executables.cli.Plugins", lambda categories: system)
+    args_ns = MagicMock()
+    assert FileTransferPluginParser in StandardPipelineParser.CONSTITUENTS
+    parsed, _ = ParserBase.parse_args([FileTransferPluginParser], arguments=arguments)
+    args_ns.filetransfer_class = parsed.filetransfer_class
+    pipeline = MagicMock()
+    StandardPipelineParser.pipeline_factory(args_ns, pipeline)
+    assert type(pipeline.setup.call_args.kwargs["filing"]) is expected
+
+
+def test_pipeline_factory_defaults_to_fprime_file_protocol():
+    """Tests arguments that select no filetransfer plugin leave the pipeline with its F Prime file protocol"""
+    args_ns, pipeline = MagicMock(), MagicMock()
+    del args_ns.filetransfer_class
+    StandardPipelineParser.pipeline_factory(args_ns, pipeline)
+    assert pipeline.setup.call_args.kwargs["filing"] is None
+
+
+def test_file_coders_carry_raw_bytes():
+    """Tests the file encoder frames raw bytes and the file decoder forwards them, as other file protocols need"""
+    decoder = FileDecoder()
+    decoder.passthrough = True
+    assert decoder.decode_api(b"\x01\x02\x03") == [b"\x01\x02\x03"]
+    for raw in (b"\x01\x02\x03", bytearray(b"\x01\x02\x03"), memoryview(b"\x01\x02\x03")):
+        assert FileEncoder().encode_api(raw).hex() == "5a5a5a5a000000050003010203"
+
+
+def test_file_encoder_encodes_fprime_file_packets():
+    """Tests the file encoder still serializes and frames the packets of the F Prime file protocol"""
+    encoder = FileEncoder()
+    start = encoder.encode_api(StartPacketData(1, 5, "a", "bc"))
+    assert start.hex() == "5a5a5a5a000000100003" + "00" + "00000001" + "00000005" + "0161" + "026263"
+    data = encoder.encode_api(DataPacketData(2, 3, b"\xaa\xbb"))
+    assert data.hex() == "5a5a5a5a0000000f0003" + "01" + "00000002" + "00000003" + "0002" + "aabb"
+    invalid = StartPacketData(1, 5, "a", "bc")
+    invalid.packetType = MagicMock(value=9)
+    with pytest.raises(Exception, match="Invalid packet type"):
+        encoder.encode_api(invalid)
 
 
 def main():

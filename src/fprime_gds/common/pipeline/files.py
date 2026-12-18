@@ -8,13 +8,16 @@ communications layer.
 @author mstarch
 """
 from pathlib import Path
+from typing import Type
 import fprime_gds.common.files.downlinker
 import fprime_gds.common.files.uplinker
+from fprime_gds.plugin.definitions import gds_plugin_implementation, gds_plugin_specification
 
 
 class Filing:
     """
-    A composition object that holds references to a FileUplinker and file downlinker.
+    A composition object that holds references to a FileUplinker and file downlinker. This class implements the F Prime
+    file protocol and is the base class of "filetransfer" plugins, which supply another uplinker and downlinker.
     """
 
     def __init__(self):
@@ -69,3 +72,28 @@ class Filing:
         :return: downlinker object
         """
         return self.__downlinker
+
+    @classmethod
+    def get_name(cls):
+        """Name of this plugin"""
+        return "fprime"
+
+    @classmethod
+    @gds_plugin_implementation
+    @gds_plugin_specification
+    def register_filetransfer_plugin(cls) -> Type["Filing"]:
+        """Register a plugin to provide file uplink and downlink
+
+        Plugin hook for registering a plugin that supplies the file uplinker and downlinker of the standard pipeline,
+        selected with `--filetransfer-selection`. Implementors of this hook must return a subclass of Filing that
+        overrides `get_name`, `setup_file_handling`, and the `uplinker` and `downlinker` properties, which return
+        objects with the interfaces of FileUplinker and FileDownlinker.
+
+        Note: users should return the class, not an instance of the class. Needed arguments for instantiation are
+        determined from class methods, solicited via the command line, and provided at construction time to the chosen
+        instantiation.
+
+        Returns:
+            Filing subclass (not instance)
+        """
+        return cls
