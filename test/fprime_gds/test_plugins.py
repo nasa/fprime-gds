@@ -631,7 +631,9 @@ def test_filetransfer_selection_reaches_pipeline(monkeypatch, arguments, expecte
     system.register_plugin(OtherFiling)
     monkeypatch.setattr("fprime_gds.executables.cli.Plugins", lambda categories: system)
     args_ns = MagicMock()
-    args_ns.filetransfer = ParserBase.parse_args([FileTransferPluginParser], arguments=arguments)[0].filetransfer
+    assert FileTransferPluginParser in StandardPipelineParser.CONSTITUENTS
+    parsed, _ = ParserBase.parse_args([FileTransferPluginParser], arguments=arguments)
+    args_ns.filetransfer_class = parsed.filetransfer_class
     pipeline = MagicMock()
     StandardPipelineParser.pipeline_factory(args_ns, pipeline)
     assert type(pipeline.setup.call_args.kwargs["filing"]) is expected
@@ -640,7 +642,7 @@ def test_filetransfer_selection_reaches_pipeline(monkeypatch, arguments, expecte
 def test_pipeline_factory_defaults_to_fprime_file_protocol():
     """Tests arguments that select no filetransfer plugin leave the pipeline with its F Prime file protocol"""
     args_ns, pipeline = MagicMock(), MagicMock()
-    del args_ns.filetransfer
+    del args_ns.filetransfer_class
     StandardPipelineParser.pipeline_factory(args_ns, pipeline)
     assert pipeline.setup.call_args.kwargs["filing"] is None
 
