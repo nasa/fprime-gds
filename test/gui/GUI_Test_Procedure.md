@@ -1,11 +1,11 @@
 # GUI Test Procedure
 
-This document is a test suite for the Graphical User Interface (GUI) of the F' GDS. Testing will be conducted by running the [Ref app](https://github.com/nasa/fprime/tree/master/Ref) in order to test the F' GDS functionalities through a browser.
+This document is a test suite for the Graphical User Interface (GUI) of the F' GDS. Testing will be conducted by running the [Ref app](https://github.com/nasa/fprime/tree/devel/TestDeploymentsProject/Ref) in order to test the F' GDS functionalities through a browser.
 
 ## Set up
 
 The below steps ensure that the environment is set up correctly, with the correct version of the F' GDS installed.
-1. Checkout https://github.com/nasa/fprime and https://github.com/fprime-community/fprime-gds at the branch to be tested.
+1. Checkout https://github.com/nasa/fprime and https://github.com/nasa/fprime-gds at the branch to be tested.
 2. Set up the F' virtual environment
 ```
 cd <path/to>/fprime
@@ -20,7 +20,7 @@ pip install .
 ```
 4. Build the Ref app
 ```
-cd <path/to>/fprime/Ref
+cd <path/to>/fprime/TestDeploymentsProject
 fprime-util generate
 fprime-util build
 ```
@@ -32,7 +32,7 @@ fprime-util build
 
 | ID | Steps | Expected result|
 | --- | --- | --- |
-| G1.1 | Start the F' GDS with the built Ref app by running the command ```fprime-gds``` in the fprime/Ref/ directory | A browser session launches and the green circle is displayed in the top right corner, indicating the GDS is connected to the running application |
+| G1.1 | Start the F' GDS with the built Ref app by running the command ```fprime-gds``` in the fprime/TestDeploymentsProject/ directory | A browser session launches and the green circle is displayed in the top right corner, indicating the GDS is connected to the running application |
 
 ## G2 - Commanding
 

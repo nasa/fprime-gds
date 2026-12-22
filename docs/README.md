@@ -9,7 +9,7 @@ This tool includes logging capability and can be connected to several adapters t
 
 Certain deployments may alter the fields of messages for various reasons including memory conservation.
 To make the corresponding changes to the Gds for successful communication, 
-please edit the `Gds/src/fprime_gds/common/utils/config_manager.py` file accordingly. 
+please edit the `src/fprime_gds/common/utils/config_manager.py` file accordingly. 
 Each field in the `_set_defaults()` function corresponds to a specific compile time flag in the `/config/FpConfig.hpp` file for an FPrime deployment.
 Below is a table of corresponding fields that must match between deployment and Gds in order for successful communication to occur.
 
