@@ -89,15 +89,25 @@ class FileDownlinker(fprime_gds.common.handlers.DataHandler):
             self.finish()
         # Create the destination file where the DATA packet data will be stored
         assert self.active is None, "File is already open, something went wrong"
+        full_dest_path = os.path.join(self.__directory, self.sanitize(dest_path))
+        if os.path.isdir(full_dest_path):
+            self.active = None
+            self.state = FileStates.ERROR
+            LOGGER.warning(
+                "Destination path is a directory, not a file: %s. Discarding subsequent downlink packets.",
+                full_dest_path,
+            )
+            return
         self.active = TransmitFile(
             source_path,
-            os.path.join(self.__directory, self.sanitize(dest_path)),
+            full_dest_path,
             size,
             self.__log_dir,
         )
         try:
             self.active.open(TransmitFileState.WRITE)
-        except PermissionError as exc:
+        except OSError as exc:
+            self.active = None
             self.state = FileStates.ERROR
             LOGGER.warning(
                 "Unable to open file for writing. Discarding subsequent downlink packets. "
@@ -199,10 +209,11 @@ class FileDownlinker(fprime_gds.common.handlers.DataHandler):
         self.timer.stop()
         self.state = FileStates.IDLE
         self.sequence = 0
-        self.active.state = "FINISHED"
-        LOGGER.removeHandler(self.active.log_handler)
-        self.active.close()
-        self.active = None
+        if self.active is not None:
+            self.active.state = "FINISHED"
+            LOGGER.removeHandler(self.active.log_handler)
+            self.active.close()
+            self.active = None
 
     def current_files(self):
         """Return the current list of downlinked files"""
