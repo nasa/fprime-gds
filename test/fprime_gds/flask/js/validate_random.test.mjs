@@ -31,17 +31,17 @@ function random_big(minimum, maximum) {
 
 /**
  * Random range type as the server sends it, with its first and last value and the step between values. Floating point
- * bounds are multiples of 1/8, which F32 and F64 both hold exactly.
+ * bounds are small multiples of 1/8 or of 2^57, which F32 and F64 both hold exactly. The latter are sent as integers.
  */
 function random_range() {
     let float = random() < 0.3;
     let size = float ? pick([32, 64]) : pick([8, 16, 32, 64]);
     let signed = !float && random() < 0.5;
     let base = (float ? "F" : (signed ? "I" : "U")) + size;
-    let step = float ? 0.125 : 1n;
-    let minimum = float ? -1000 : (signed ? -(2n ** BigInt(size - 1)) : 0n);
-    let maximum = float ? 1000 : 2n ** BigInt(signed ? size - 1 : size) - 1n;
-    let draw = () => float ? random_int(-80, 80) / 8 : pick([minimum, maximum, random_big(minimum, maximum)]);
+    let step = float ? pick([0.125, 2 ** 57]) : 1n;
+    let minimum = float ? -1000 * step : (signed ? -(2n ** BigInt(size - 1)) : 0n);
+    let maximum = float ? 1000 * step : 2n ** BigInt(signed ? size - 1 : size) - 1n;
+    let draw = () => float ? random_int(-80, 80) * step : pick([minimum, maximum, random_big(minimum, maximum)]);
     let [lower, upper] = [draw(), draw()].sort((a, b) => (a < b) ? -1 : (a > b) ? 1 : 0);
     let bounds = [lower, upper].map((value) => (random() < 0.85) ? [value, random() < 0.5] : null);
     let first = bounds[0] ? (bounds[0][1] ? lower : lower + step) : minimum;
@@ -84,6 +84,14 @@ test("a 64-bit bound that a number prints but does not hold keeps all of its dig
         "UPPER_BOUND": [223819266005184130, true]}`);
     assert.equal(validate_input(argument(type, "223819266005184130")), true);
     assert.equal(validate_input(argument(type, "223819266005184131")), false);
+});
+
+test("F32 bounds and values compare at single precision, F64 ones at double precision", () => {
+    // The value is 0.1 rounded to single precision: just above 0.1, and equal to it only as F32
+    for (let [name, expected] of [["F32Type", true], ["F64Type", false]]) {
+        let type = {name: "range", BASE_TYPE: {name}, LOWER_BOUND: null, UPPER_BOUND: [0.1, true]};
+        assert.equal(validate_input(argument(type, "0.10000000149011612")), expected, name);
+    }
 });
 
 test("vectors report exactly the members that are out of range, and a size above the maximum", () => {

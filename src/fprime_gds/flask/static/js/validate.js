@@ -86,7 +86,8 @@ export function float_in_range(type, value) {
         return true;
     }
     let single = scalar_type_name(type) === "F32Type";
-    let stored = (number) => (single) ? Math.fround(number) : number;
+    // A bound without a decimal point may parse to a BigInt when it is large
+    let stored = (number) => (single) ? Math.fround(Number(number)) : Number(number);
     value = stored(value);
     if (type.LOWER_BOUND) {
         let lower = stored(type.LOWER_BOUND[0]);

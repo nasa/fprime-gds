@@ -6,7 +6,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flatten } from "../../../../src/fprime_gds/flask/static/addons/chart-display/modified-vendor/flat.js";
+import { readFile } from "node:fs/promises";
+
+// Imported from its text, as Node 18 does not import a .js file outside of a package.json module directory as a module
+const FLAT = new URL("../../../../src/fprime_gds/flask/static/addons/chart-display/modified-vendor/flat.js", import.meta.url);
+const { flatten } = await import("data:text/javascript," + encodeURIComponent(await readFile(FLAT, "utf8")));
 
 const U8 = {name: "U8Type"};
 const RANGE = {name: "U8 in [0, 100]", BASE_TYPE: U8, LOWER_BOUND: [0, true], UPPER_BOUND: [100, true]};
