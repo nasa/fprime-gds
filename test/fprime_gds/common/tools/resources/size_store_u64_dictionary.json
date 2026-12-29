@@ -1,0 +1,54 @@
+{
+    "metadata" : {
+        "deploymentName" : "Demo",
+        "projectVersion" : "1",
+        "frameworkVersion" : "4.4.0",
+        "libraryVersions" : [
+        ],
+        "dictionarySpecVersion" : "1.0.0"
+    },
+    "typeDefinitions" : [
+        {
+            "kind" : "alias",
+            "qualifiedName" : "FwSizeStoreType",
+            "type" : {
+                "name" : "U64",
+                "kind" : "integer",
+                "size" : 64,
+                "signed" : false
+            },
+            "underlyingType" : {
+                "name" : "U64",
+                "kind" : "integer",
+                "size" : 64,
+                "signed" : false
+            }
+        }
+    ],
+    "constants" : [
+    ],
+    "commands" : [
+    ],
+    "events" : [
+    ],
+    "telemetryChannels" : [
+    ],
+    "telemetryPacketSets" : [
+    ],
+    "records" : [
+    ],
+    "containers" : [
+    ],
+    "parameters" : [
+        {
+            "name" : "Demo.comp.NAME",
+            "type" : {
+                "name" : "string",
+                "kind" : "string",
+                "size" : 40
+            },
+            "id" : 1,
+            "annotation" : "String parameter whose length prefix is FwSizeStoreType (U64)"
+        }
+    ]
+}
