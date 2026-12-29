@@ -50,7 +50,9 @@ function random_range() {
         return random_range();
     }
     // Parsed from text as in the browser: a 64-bit bound must not lose digits on the way to the validation
-    let text = bounds.map((bound) => bound ? `[${bound[0]}, ${bound[1]}]` : "null");
+    // The server writes every digit of a whole number, where JavaScript rounds the digits of a large one
+    let digits = (value) => Number.isInteger(value) ? BigInt(value) : value;
+    let text = bounds.map((bound) => bound ? `[${digits(bound[0])}, ${bound[1]}]` : "null");
     let type = SaferParser.parse(`{"name": "${base} range", "BASE_TYPE": {"name": "${base}Type"},
         "LOWER_BOUND": ${text[0]}, "UPPER_BOUND": ${text[1]}}`);
     return {type, first, last, step, bounds};
