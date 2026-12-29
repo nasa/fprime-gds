@@ -554,6 +554,10 @@ def main_decode():
     print("Decoding", args.dat_file, "to", output_path, "(format: ." + output_format + ")")
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # Load the dictionary's Fw* type widths (FwSizeStoreType, etc.) into ConfigManager
+    # so string length prefixes are read with the FSW's width.
+    Dictionaries.load_dictionaries_into_config(str(args.dictionary.resolve()))
+
     # Load dictionary
     dict_parser = PrmJsonLoader(str(args.dictionary.resolve()))
     id_dict, name_dict, versions = dict_parser.construct_dicts(

@@ -6,11 +6,13 @@ import zlib
 from fprime_gds.common.tools.params import (
     convert_json,
     decode_dat_to_params,
+    main_decode,
     params_to_json,
     params_to_text,
     params_to_csv,
 )
 from fprime_gds.common.loaders.prm_json_loader import PrmJsonLoader
+from fprime_gds.common.utils.cleanup import globals_cleanup
 
 # helper function for crc header computation
 def add_crc_header(param_data: bytes) -> bytes:
@@ -379,3 +381,33 @@ def test_encoder_format_nested_structures():
             ]
         }
     }
+
+
+def test_decode_cli_uses_dictionary_size_store_type(tmp_path, monkeypatch):
+    """fprime-prm-decode reads string length prefixes with the dictionary's FwSizeStoreType.
+
+    The dictionary declares FwSizeStoreType as U64, so strings are prefixed with an 8-byte
+    length. Decoding must not fall back to the U16 default.
+    """
+    dict_file = Path(__file__).parent / "resources" / "size_store_u64_dictionary.json"
+    input_json_file = tmp_path / "params.json"
+    input_json_file.write_text(json.dumps({"Demo.comp": {"NAME": "hello"}}))
+    dat_file = tmp_path / "params.dat"
+    decoded_file = tmp_path / "decoded.json"
+
+    try:
+        convert_json(input_json_file, dict_file, dat_file, "dat")
+        # 4-byte CRC, 0xA5, 4-byte size, 4-byte ID, then the 8-byte length of "hello"
+        assert dat_file.read_bytes()[13:21] == (5).to_bytes(8, "big")
+
+        # Start the decode from the defaults, as a separate fprime-prm-decode process would
+        globals_cleanup()
+        monkeypatch.setattr(
+            "sys.argv",
+            ["fprime-prm-decode", str(dat_file), "-d", str(dict_file), "-f", "json", "-o", str(decoded_file)],
+        )
+        main_decode()
+
+        assert json.loads(decoded_file.read_text()) == {"Demo.comp": {"NAME": "hello"}}
+    finally:
+        globals_cleanup()
