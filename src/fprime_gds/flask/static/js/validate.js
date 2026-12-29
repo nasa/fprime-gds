@@ -63,12 +63,13 @@ export function integer_limits(type) {
         return null;
     }
     let [minimum, maximum] = limits;
+    // Large bounds may parse to numbers that print, but do not hold, the digits sent: convert the printed digits
     if (type.BASE_TYPE && type.LOWER_BOUND) {
-        let lower = BigInt(type.LOWER_BOUND[0]) + (type.LOWER_BOUND[1] ? 0n : 1n);
+        let lower = BigInt(type.LOWER_BOUND[0].toString()) + (type.LOWER_BOUND[1] ? 0n : 1n);
         minimum = (lower > minimum) ? lower : minimum;
     }
     if (type.BASE_TYPE && type.UPPER_BOUND) {
-        let upper = BigInt(type.UPPER_BOUND[0]) - (type.UPPER_BOUND[1] ? 0n : 1n);
+        let upper = BigInt(type.UPPER_BOUND[0].toString()) - (type.UPPER_BOUND[1] ? 0n : 1n);
         maximum = (upper < maximum) ? upper : maximum;
     }
     return [minimum, maximum];
