@@ -40,12 +40,16 @@ function flatten(target, opts) {
     function step(object, prev, currentDepth) {
         currentDepth = currentDepth || 1;
 
-        // Cannot handle strings and enumerations
-        if (object.name.endsWith("String") || ("ENUM_DICT" in object)) {
+        // Range types chart as their base type
+        if (object.BASE_TYPE) {
+            object = {"name": object.BASE_TYPE.name};
+        }
+        // Cannot handle strings, enumerations and vectors (variable number of members)
+        if (object.name.endsWith("String") || ("ENUM_DICT" in object) || ("MAX_SIZE" in object)) {
             return;
         }
         else if ("LENGTH" in object) {
-            let new_object = [...Array(object["LENGTH"])].map(() => { return {"name": object["MEMBER_TYPE"].name} });
+            let new_object = [...Array(object["LENGTH"])].map(() => { return {"name": (object["MEMBER_TYPE"].BASE_TYPE || object["MEMBER_TYPE"]).name} });
             object = new_object;
         }
         else if ("MEMBER_LIST" in object) {
