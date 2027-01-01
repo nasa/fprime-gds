@@ -91,7 +91,6 @@ class FileDownlinker(fprime_gds.common.handlers.DataHandler):
         assert self.active is None, "File is already open, something went wrong"
         full_dest_path = os.path.join(self.__directory, self.sanitize(dest_path))
         if os.path.isdir(full_dest_path):
-            self.active = None
             self.state = FileStates.ERROR
             LOGGER.warning(
                 "Destination path is a directory, not a file: %s. Discarding subsequent downlink packets.",
@@ -106,7 +105,8 @@ class FileDownlinker(fprime_gds.common.handlers.DataHandler):
         )
         try:
             self.active.open(TransmitFileState.WRITE)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
+            self.active.close()
             self.active = None
             self.state = FileStates.ERROR
             LOGGER.warning(
@@ -133,7 +133,7 @@ class FileDownlinker(fprime_gds.common.handlers.DataHandler):
         # Initialize all relevant DATA packet attributes into variables from file_data
         offset = data.offset
         if self.state != FileStates.RUNNING:
-            # ERROR state means GDS is not ready to receive data packets (permission error)
+            # ERROR state means GDS is not ready to receive data packets (destination could not be opened)
             # No need to log this, as it is already logged in handle_start and would only spam logs
             if self.state != FileStates.ERROR:
                 LOGGER.warning("Received unexpected data packet for offset: %d", offset)
