@@ -8,7 +8,7 @@ Tests format_string util
 import unittest
 
 from fprime_gds.common.utils.string_util import (
-    format_string_template,
+    format_string_template,    format_string_template_safe,
     preprocess_c_style_format_str,
     preprocess_fpp_format_str,
 )
@@ -204,3 +204,31 @@ class TestFormatString(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+class TestFormatStringTemplateSafe(unittest.TestCase):
+    """Malformed dictionary format strings must degrade, not raise (#400)."""
+
+    def test_valid_template_formats_normally(self):
+        self.assertEqual(
+            format_string_template_safe("value={0}", (42,), "fallback"),
+            "value=42",
+        )
+
+    def test_named_placeholder_returns_fallback(self):
+        # KeyError: {name} with positional values
+        self.assertEqual(format_string_template_safe("value={name}", (42,), 42), 42)
+
+    def test_attribute_access_returns_fallback(self):
+        # AttributeError: {0.missing} on an int
+        self.assertEqual(
+            format_string_template_safe("value={0.missing}", (42,), 42), 42
+        )
+
+    def test_bad_format_spec_returns_fallback(self):
+        # ValueError: invalid format specification
+        self.assertEqual(format_string_template_safe("value={0:zzz}", (42,), 42), 42)
+
+    def test_missing_positional_returns_fallback(self):
+        # IndexError: {1} with a single value
+        self.assertEqual(format_string_template_safe("value={1}", (42,), 42), 42)
+
+
