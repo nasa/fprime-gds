@@ -5,6 +5,7 @@ Utility functions to enable the executables package to function seamlessly.
 """
 
 import atexit
+import re
 import signal
 import subprocess
 import sys
@@ -155,6 +156,13 @@ def run_wrapped_application(
         raise AppWrapperException(message)
 
 
+# First arguments of register_fprime_deployment that are directives rather than the deployment's name
+DEPLOYMENT_DIRECTIVES = {
+    "SOURCES", "HEADERS", "DEPENDS", "AUTOCODER_INPUTS", "LINK_DEPENDS", "EXCLUDE_FROM_ALL",
+    "REQUIRES_IMPLEMENTATIONS", "CHOOSES_IMPLEMENTATIONS",
+}
+
+
 def find_settings(path: Path) -> Path:
     """
     Finds the settings file by recursing parent to parent until a matching file is found.
@@ -187,6 +195,36 @@ def get_artifacts_root() -> Path:
         f"""[INFO] Autodetected artifacts root '{ini_settings["install_destination"]}' from project settings.ini file."""
     )
     return ini_settings["install_destination"]
+
+
+def get_deployment_names(directory: Path) -> list:
+    """Names the F prime build may give to a deployment registered in directory, most specific first
+
+    A deployment is named by its first register_fprime_deployment argument, otherwise after its path below the nearest
+    build root (settings.ini directory, project_root, library_locations, framework_path) with "/" replaced by "_". The
+    directory's own name is tried last. An explicit name that is not a literal gives no names: it cannot be known.
+    """
+    cmake_file = directory / "CMakeLists.txt"
+    text = cmake_file.read_text(errors="ignore") if cmake_file.is_file() else ""
+    explicit = re.search(r"^[ \t]*register_fprime_deployment\s*\(\s*([^\s()]+)", text, re.MULTILINE)
+    if explicit and explicit.group(1) not in DEPLOYMENT_DIRECTIVES:
+        name = explicit.group(1).strip('"')
+        return [] if "$" in name else [name]
+    names = []
+    try:
+        settings_file = find_settings(directory)
+        settings = IniSettings.load(settings_file)
+        roots = [settings_file.parent, settings.get("project_root"), settings.get("framework_path")]
+        roots += settings.get("library_locations") or []
+        relatives = [
+            directory.resolve().relative_to(Path(root).resolve()).parts for root in roots if root is not None
+            and Path(root).resolve() in directory.resolve().parents
+        ]
+        if relatives:
+            names.append("_".join(min(relatives, key=len)))
+    except (FprimeLocationUnknownException, FprimeSettingsException):
+        pass
+    return names + [name for name in [directory.name] if name not in names]
 
 
 def find_app(root: Path) -> Path:
