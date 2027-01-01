@@ -32,7 +32,7 @@ from fprime_gds.common.communication.adapters.ip import check_port
 from fprime_gds.common.models.dictionaries import Dictionaries
 from fprime_gds.common.pipeline.standard import StandardPipeline
 from fprime_gds.common.utils.config_manager import ConfigManager
-from fprime_gds.executables.utils import find_app, find_dict, get_artifacts_root
+from fprime_gds.executables.utils import find_app, find_dict, get_artifacts_root, get_deployment_names
 from fprime_gds.plugin.definitions import PluginType
 from fprime_gds.plugin.system import Plugins, PluginsNotLoadedException
 
@@ -577,15 +577,41 @@ class DetectionParser(ParserBase):
         if args.deployment:
             args.deployment = Path(args.deployment)
             return args
-        detected_toolchain = get_artifacts_root() / platform.system()
+        args.deployment_detected = True
+        artifacts_root = get_artifacts_root()
+        detected_toolchain = artifacts_root / platform.system()
+        # A deployment registered in a directory other than the project root must not fall back to another deployment
+        registered = self.registers_deployment(Path.cwd())
+        names = get_deployment_names(Path.cwd())
+        # Deployments named for the current directory: host platform first, then the others by name
+        platforms = [detected_toolchain]
+        if artifacts_root.is_dir():
+            platforms += sorted(
+                child for child in artifacts_root.iterdir() if child.is_dir() and child != detected_toolchain
+            )
+        name, matches = Path.cwd().name, []
+        for name in names:
+            matches = [path / name for path in platforms if (path / name).is_dir()]
+            if matches:
+                break
+        if matches and (len(matches) == 1 or matches[0].parent == detected_toolchain):
+            args.deployment = matches[0]
+            if len(matches) > 1:
+                others = ", ".join(match.parent.name for match in matches[1:])
+                print(
+                    f"[INFO] Using {args.deployment} built for this host. '{name}' was also built for: {others}. "
+                    "Choose another using: --deployment"
+                )
+            elif args.deployment.parent != detected_toolchain:
+                print(f"[INFO] Using {args.deployment} built for platform '{args.deployment.parent.name}'")
+            return args
+        if matches:
+            found = ", ".join(str(match) for match in matches)
+            msg = f"Deployment '{name}' found for multiple platforms: {found}. Choose one using: --deployment <path>"
+            raise Exception(msg)
         if not detected_toolchain.exists():
             msg = f"{detected_toolchain} does not exist. Make sure to build."
             raise Exception(msg)
-        likely_deployment = detected_toolchain / Path.cwd().name
-        # Check if the deployment exists
-        if likely_deployment.exists():
-            args.deployment = likely_deployment
-            return args
         child_directories = [
             child for child in detected_toolchain.iterdir() if child.is_dir()
         ]
@@ -601,8 +627,25 @@ class DetectionParser(ParserBase):
         elif len(child_directories) > 1:
             msg = f"Multiple deployments found in {detected_toolchain}. Choose using: --deployment"
             raise Exception(msg)
+        if registered and names:
+            looked_for = ", ".join(f"'{name}'" for name in names)
+            msg = (
+                f"No deployment named {looked_for} found in {artifacts_root}. Found: {child_directories[0]}. "
+                "Build this deployment or choose a deployment using: --deployment <path>"
+            )
+            raise Exception(msg)
         args.deployment = child_directories[0]
+        if registered:
+            print(f"[INFO] Deployment name could not be determined from CMakeLists.txt. Using {args.deployment}")
         return args
+
+    @staticmethod
+    def registers_deployment(directory: Path) -> bool:
+        """Check if directory, other than the project root, registers a deployment in its CMakeLists.txt"""
+        cmake_file = directory / "CMakeLists.txt"
+        if not cmake_file.is_file() or (directory / "settings.ini").is_file():
+            return False
+        return "register_fprime_deployment" in cmake_file.read_text(errors="ignore")
 
 
 class BareArgumentParser(ParserBase):
@@ -1534,11 +1577,37 @@ class BinaryDeployment(DetectionParser):
         if args.noapp:
             return args
         args = super().handle_arguments(args, **kwargs)
+        app_detected = not args.app
         args.app = Path(args.app) if args.app else Path(find_app(args.deployment))
         if not args.app.is_file():
             msg = f"F prime binary '{args.app}' does not exist or is not a file"
             raise ValueError(msg)
+        # A deployment detected under another platform's directory is run only when its binary matches this host
+        if (
+            app_detected
+            and getattr(args, "deployment_detected", False)
+            and args.deployment.parent.name != platform.system()
+            and self.elf_target(args.app) not in (None, self.elf_target(Path(sys.executable)))
+        ):
+            msg = (
+                f"Deployment {args.deployment} was built for platform '{args.deployment.parent.name}': "
+                f"'{args.app}' cannot run on this host. Run the GDS without the application using: --no-app, "
+                "or choose another deployment using: --deployment"
+            )
+            raise ValueError(msg)
         return args
+
+    @staticmethod
+    def elf_target(path: Path):
+        """Word size, byte order and machine fields of an ELF file, or None when path is not an ELF file"""
+        try:
+            with open(path, "rb") as file_handle:
+                header = file_handle.read(20)
+        except OSError:
+            return None
+        if len(header) < 20 or header[:4] != b"\x7fELF":
+            return None
+        return header[4:6], header[18:20]
 
 
 class SearchArgumentsParser(ParserBase):
