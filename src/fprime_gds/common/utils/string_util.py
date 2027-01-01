@@ -30,11 +30,26 @@ def format_string_template(template: str, value: Union[tuple, list, Any]) -> str
         value = (value,)
     try:
         return template.format(*value)
-    except (IndexError, ValueError) as e:
+    except (IndexError, ValueError, KeyError, AttributeError, TypeError) as e:
         LOGGER.error(
             f"Error formatting string template: {template} with value: {str(value)}"
-        )
-        raise e
+        ); raise e
+
+
+def format_string_template_safe(template: str, value: Union[tuple, list, Any], fallback: Any) -> Any:
+    """Format a template, returning ``fallback`` instead of raising.
+
+    Dictionary format strings are not validated at load time, so a
+    malformed template (named placeholders, attribute access, bad
+    format spec, ...) must degrade to the plain value rather than
+    raise and lose the channel/event sample being displayed. The
+    underlying error is already logged by format_string_template.
+    """
+    try:
+        return format_string_template(template, value)
+    except (IndexError, ValueError, KeyError, AttributeError, TypeError):
+        return fallback
+    
 
 
 def preprocess_fpp_format_str(format_str: str) -> str:

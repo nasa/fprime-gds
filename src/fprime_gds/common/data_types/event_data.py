@@ -10,7 +10,7 @@
 from fprime_gds.common.models.serialize import time_type
 
 from fprime_gds.common.data_types import sys_data
-from fprime_gds.common.utils.string_util import format_string_template
+from fprime_gds.common.utils.string_util import format_string_template_safe
 
 import os
 
@@ -62,8 +62,8 @@ class EventData(sys_data.SysData):
                 ]
             )
         else:
-            self.display_text = format_string_template(
-                event_temp.format_str, tuple([arg.val for arg in event_args])
+            self.display_text = format_string_template_safe(
+                event_temp.format_str, tuple([arg.val for arg in event_args]), str(tuple([arg.val for arg in event_args]))
             )
 
     def _decode_hashed_files(self):

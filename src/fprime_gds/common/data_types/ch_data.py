@@ -14,7 +14,7 @@ from fprime_gds.common.models.serialize.array_type import ArrayType
 from fprime_gds.common.models.serialize.serializable_type import SerializableType
 
 from fprime_gds.common.data_types import sys_data
-from fprime_gds.common.utils.string_util import format_string_template
+from fprime_gds.common.utils.string_util import format_string_template_safe
 
 
 class ChData(sys_data.SysData):
@@ -78,7 +78,7 @@ class ChData(sys_data.SysData):
         if temp_val is None:
             return ""
         if fmt_str:
-            return format_string_template(fmt_str, (temp_val,))
+            return format_string_template_safe(fmt_str, (temp_val,), temp_val)
         return temp_val
 
     def set_pkt(self, pkt):
