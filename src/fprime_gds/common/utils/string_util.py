@@ -30,7 +30,7 @@ def format_string_template(template: str, value: Union[tuple, list, Any]) -> str
         value = (value,)
     try:
         return template.format(*value)
-    except (IndexError, ValueError) as e:
+    except (IndexError, ValueError, KeyError, AttributeError, TypeError) as e:
         LOGGER.error(
             f"Error formatting string template: {template} with value: {str(value)}"
         )
