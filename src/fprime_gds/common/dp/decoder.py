@@ -15,6 +15,7 @@ Key differences from the original implementation:
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Dict, List, Any, Optional
@@ -30,8 +31,35 @@ from fprime_gds.common.dp.common import (
 )
 from fprime_gds.common.models.dictionaries import Dictionaries
 from fprime_gds.common.models.serialize.array_type import ArrayType
+from fprime_gds.common.models.serialize.serializable_type import SerializableType
+from fprime_gds.common.models.serialize.string_type import StringType
 from fprime_gds.common.utils.config_manager import ConfigManager
 from fprime_gds.common.templates.dp_record_template import DpRecordTemplate
+
+
+def _get_min_serialized_size(element_type) -> int:
+    """Return the minimum possible serialized size in bytes for an F' type."""
+    if issubclass(element_type, StringType):
+        return ConfigManager().get_type("FwSizeStoreType").getSize()
+    if issubclass(element_type, ArrayType):
+        return element_type.LENGTH * _get_min_serialized_size(element_type.MEMBER_TYPE)
+    if issubclass(element_type, SerializableType):
+        return sum(
+            _get_min_serialized_size(member_type)
+            for _, member_type, _, _ in element_type.MEMBER_LIST
+        )
+    return element_type.getMaxSize()
+
+
+def _get_remaining_stream_bytes(file_handle) -> Optional[int]:
+    """Return remaining bytes in a seekable stream, or None if not seekable."""
+    if not hasattr(file_handle, "seekable") or not file_handle.seekable():
+        return None
+    current_pos = file_handle.tell()
+    file_handle.seek(0, os.SEEK_END)
+    end_pos = file_handle.tell()
+    file_handle.seek(current_pos)
+    return max(0, end_pos - current_pos)
 
 # ==============================================================================
 # Custom Exceptions
@@ -135,7 +163,9 @@ class DataProductDecoder:
 
         return header
     
-    def decode_record(self, file_handle, record_id: int) -> Dict[str, Any]:
+    def decode_record(
+        self, file_handle, record_id: int, remaining_bytes: Optional[int] = None
+    ) -> Dict[str, Any]:
         """Decode a single data record. file_handle is expected to be positioned at beginning of data
         and will be moved to end of data after decoding.
 
@@ -145,12 +175,14 @@ class DataProductDecoder:
         Args:
             file_handle: file handle for binary dp - assuming it is positioned at beginning of data
             record_id: ID of the record to decode
+            remaining_bytes: Optional remaining byte budget within the container's DataSize
             
         Returns:
             Dictionary containing record data
             
         Raises:
             RecordNotFoundError: If record ID not found
+            DataProductError: If record data exceeds remaining budget or fails to deserialize
         """
 
         # Query ConfigManager for record definition
@@ -164,21 +196,29 @@ class DataProductDecoder:
 
         # Get the record type
         record_type = record_template.get_type()
-        
-        def read_element(element_type):
+
+        def compute_available_bytes(budget: Optional[int]) -> Optional[int]:
+            stream_remaining = _get_remaining_stream_bytes(file_handle)
+            if budget is not None and stream_remaining is not None:
+                return min(budget, stream_remaining)
+            return budget if budget is not None else stream_remaining
+
+        def read_element(element_type, max_read_bytes: Optional[int] = None):
             """Inner function of decode_record
-            Read a single element from file_handle, handling variable-length types.
+            Read a single element from file_handle, handling variable-length types
+            while bounding reads to the available byte budget.
             """
             element_instance = element_type()
-            # Save start position and read MaxSize into a buffer
+            # Save start position and read up to MaxSize (clamped to available budget)
             start_pos = file_handle.tell()
             max_size = element_instance.getMaxSize()
-            buffer = file_handle.read(max_size)
+            read_size = min(max_size, max_read_bytes) if max_read_bytes is not None else max_size
+            buffer = file_handle.read(read_size)
             # Deserialize from buffer
             element_instance.deserialize(buffer, 0)
             # If actual deserialized size is different than what was read, seek to correct position
             actual_size = element_instance.getSize()
-            if actual_size != max_size:
+            if actual_size != len(buffer):
                 # Seek to true end of element that was just read
                 file_handle.seek(start_pos + actual_size)
             return element_instance
@@ -187,19 +227,43 @@ class DataProductDecoder:
         if record_template.get_is_array():
             # For array records, read the array size first
             array_size_type = ConfigManager().get_type("FwSizeStoreType")()
-            array_size_data = file_handle.read(array_size_type.getSize())
+            array_size_len = array_size_type.getSize()
+            if remaining_bytes is not None and remaining_bytes < array_size_len:
+                raise DataProductError(
+                    f"Array record '{record_template.get_name()}' (ID {record_id}) requires "
+                    f"{array_size_len} bytes for array size, but only {remaining_bytes} bytes remain"
+                )
+            array_size_data = file_handle.read(array_size_len)
+            if len(array_size_data) < array_size_len:
+                raise DataProductError(
+                    f"End of file reached while reading array size for record "
+                    f"'{record_template.get_name()}' (ID {record_id})"
+                )
             array_size_type.deserialize(array_size_data, 0)
             array_size = array_size_type.val
+
+            payload_budget = (
+                remaining_bytes - array_size_len if remaining_bytes is not None else None
+            )
+            available_bytes = compute_available_bytes(payload_budget)
+            min_required = _get_min_serialized_size(record_type) * array_size
+            if available_bytes is not None and min_required > available_bytes:
+                raise DataProductError(
+                    f"Array record '{record_template.get_name()}' (ID {record_id}) declares "
+                    f"{array_size} elements requiring at least {min_required} bytes, "
+                    f"but only {available_bytes} bytes remain"
+                )
 
             element_array_type = ArrayType.construct_type(
                 f'{record_template.get_name()}_{array_size}', record_type, array_size, "{}"
             )
 
-            element_instance = read_element(element_array_type)
+            element_instance = read_element(element_array_type, available_bytes)
             record['Data'] = element_instance.to_jsonable()
         else:
             # For scalar records, read the single value
-            element_instance = read_element(record_type)
+            available_bytes = compute_available_bytes(remaining_bytes)
+            element_instance = read_element(record_type, available_bytes)
             record['Data'] = element_instance.to_jsonable()
         
         return record
@@ -207,19 +271,26 @@ class DataProductDecoder:
     def decode_records(self, r_io, data_size) -> List[Any]:
         records = list()
         position_at_start = r_io.tell()
+        record_id_size = ConfigManager().get_type("FwDpIdType").getSize()
         while (r_io.tell() - position_at_start) < data_size:
+            remaining_bytes = data_size - (r_io.tell() - position_at_start)
+            if remaining_bytes < record_id_size:
+                raise DataProductError(
+                    f"Insufficient data remaining ({remaining_bytes} bytes) for record ID ({record_id_size} bytes)"
+                )
             # Read record ID
-            record_id_bin = r_io.read(ConfigManager().get_type("FwDpIdType").getSize())
-            if len(record_id_bin) == 0:
+            record_id_bin = r_io.read(record_id_size)
+            if len(record_id_bin) < record_id_size:
                 # No bytes read. Off nominal behavior
-                raise DataProductError(f"End of file reached while processing data product")
+                raise DataProductError("End of file reached while processing data product")
 
             record_id_obj = ConfigManager().get_type("FwDpIdType")()
             record_id_obj.deserialize(record_id_bin, 0)
             record_id = record_id_obj.val
 
-            # decode the record
-            record = self.decode_record(r_io, record_id)
+            # decode the record with the remaining DataSize budget
+            remaining_after_id = data_size - (r_io.tell() - position_at_start)
+            record = self.decode_record(r_io, record_id, remaining_bytes=remaining_after_id)
             records.append(record)
 
         return records

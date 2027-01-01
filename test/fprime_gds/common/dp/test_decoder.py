@@ -11,13 +11,22 @@ Tests the decoding of F Prime Data Product binary files into JSON format:
 @Created on January 27, 2026
 """
 
+from io import BytesIO
 import pytest
 import json
 from pathlib import Path
 
-from fprime_gds.common.dp.decoder import DataProductDecoder, CRCError, RecordNotFoundError
+from fprime_gds.common.dp.decoder import (
+    DataProductDecoder,
+    DataProductError,
+    CRCError,
+    RecordNotFoundError,
+)
 from fprime_gds.common.models.dictionaries import Dictionaries
+from fprime_gds.common.models.serialize.string_type import StringType
+from fprime_gds.common.templates.dp_record_template import DpRecordTemplate
 from fprime_gds.common.utils.cleanup import globals_cleanup
+from fprime_gds.common.utils.config_manager import ConfigManager
 
 
 # Path to test data directory
@@ -523,6 +532,119 @@ class TestDataProductDecoderCompressedProducts:
         result_uncompressed = decoder_uncompressed.decode()
 
         assert result_uncompressed["Records"] == result_compressed["Records"]
+
+
+class TestDataProductDecoderArrayBounds:
+    """Test bounds checking on array-record decoding against DataSize and stream budgets."""
+
+    def test_oversized_array_size_raises_data_product_error(self, load_dictionary, tmp_path):
+        """Patched array_size exceeding remaining DataSize must raise DataProductError
+        without issuing an unbounded read()."""
+        orig_bytes = bytearray((TEST_DATA_DIR / "makeU32Array.bin").read_bytes())
+
+        with open(TEST_DATA_DIR / "makeU32Array.bin", "rb") as f:
+            probe = DataProductDecoder(load_dictionary, str(TEST_DATA_DIR / "makeU32Array.bin"))
+            probe.decode_header(f)
+            pos_after_header = f.tell()
+
+        id_size = ConfigManager().get_type("FwDpIdType").getSize()
+        array_size_offset = pos_after_header + id_size
+        orig_bytes[array_size_offset : array_size_offset + 2] = b"\xff\xff"
+
+        malformed_path = tmp_path / "oversized_u32_array.bin"
+        malformed_path.write_bytes(orig_bytes)
+
+        decoder = DataProductDecoder(
+            load_dictionary,
+            str(malformed_path),
+            str(tmp_path / "oversized_u32_array.json"),
+        )
+        with pytest.raises(DataProductError, match="declares 65535 elements"):
+            decoder.decode()
+
+        # process() should catch DataProductError cleanly and return False
+        assert decoder.process() is False
+
+    def test_decode_record_direct_call_bounds_against_stream(self, load_dictionary):
+        """Direct decode_record() call without remaining_bytes still rejects oversized array_size."""
+        # Find the U32 array record ID from the loaded dictionary
+        u32_array_id = next(
+            rid
+            for rid, tpl in load_dictionary.dp_record_id.items()
+            if tpl.get_is_array() and tpl.get_type().getMaxSize() == 4
+        )
+        # Declare 500 U32 elements (2000 bytes) in a stream with only 8 payload bytes
+        stream = BytesIO(b"\x01\xf4" + b"\x00" * 8)
+        decoder = DataProductDecoder(load_dictionary, "dummy.bin")
+        with pytest.raises(DataProductError, match="only 8 bytes remain"):
+            decoder.decode_record(stream, u32_array_id)
+
+    def test_truncated_array_size_field_raises_data_product_error(self, load_dictionary):
+        """Array record with fewer remaining bytes than FwSizeStoreType raises DataProductError."""
+        u32_array_id = next(
+            rid for rid, tpl in load_dictionary.dp_record_id.items() if tpl.get_is_array()
+        )
+        stream = BytesIO(b"\x01")
+        decoder = DataProductDecoder(load_dictionary, "dummy.bin")
+        with pytest.raises(DataProductError, match="array size"):
+            decoder.decode_record(stream, u32_array_id, remaining_bytes=1)
+
+    def test_variable_length_string_array_valid_and_clamped(self, load_dictionary):
+        """Valid array of short strings succeeds even when array_size * getMaxSize() > remaining_bytes,
+        and read() is clamped to remaining_bytes."""
+        ShortStr = StringType.construct_type("ShortStr", max_length=256)
+        record_id = 99999
+        load_dictionary.dp_record_id[record_id] = DpRecordTemplate(
+            record_id=record_id,
+            record_name="Test.StringArrayRecord",
+            record_type=ShortStr,
+            is_array=True,
+        )
+
+        # 3 short strings ("a", "bb", "ccc") -> total payload = (2+1)+(2+2)+(2+3) = 12 bytes
+        # Whereas 3 * getMaxSize() = 3 * 258 = 774 bytes >> 12 bytes
+        payload = b"".join(ShortStr(s).serialize() for s in ["a", "bb", "ccc"])
+        array_size_bytes = ConfigManager().get_type("FwSizeStoreType")(3).serialize()
+        trailing_bytes = b"\xde\xad\xbe\xef"  # simulates CRC bytes after DataSize
+
+        class TrackingBytesIO(BytesIO):
+            def __init__(self, data):
+                super().__init__(data)
+                self.read_sizes = []
+
+            def read(self, size=-1):
+                self.read_sizes.append(size)
+                return super().read(size)
+
+        stream = TrackingBytesIO(array_size_bytes + payload + trailing_bytes)
+        decoder = DataProductDecoder(load_dictionary, "dummy.bin")
+        rec = decoder.decode_record(
+            stream, record_id, remaining_bytes=len(array_size_bytes) + len(payload)
+        )
+
+        assert rec["Data"]["values"] == ["a", "bb", "ccc"]
+        # Read must have been clamped to payload size (12), never 774
+        assert max(stream.read_sizes) <= len(payload)
+        # Stream should stop right before trailing CRC bytes
+        assert stream.read() == trailing_bytes
+
+    def test_variable_length_string_array_impossible_count_rejected(self, load_dictionary):
+        """String array whose minimum possible size exceeds remaining_bytes is rejected cleanly."""
+        ShortStr = StringType.construct_type("ShortStr2", max_length=256)
+        record_id = 99998
+        load_dictionary.dp_record_id[record_id] = DpRecordTemplate(
+            record_id=record_id,
+            record_name="Test.StringArrayRecord2",
+            record_type=ShortStr,
+            is_array=True,
+        )
+        # Declare 20 strings (min 40 bytes for 2-byte length prefixes) with only 10 bytes remaining
+        array_size_bytes = ConfigManager().get_type("FwSizeStoreType")(20).serialize()
+        stream = BytesIO(array_size_bytes + b"\x00" * 10)
+        decoder = DataProductDecoder(load_dictionary, "dummy.bin")
+        with pytest.raises(DataProductError, match="declares 20 elements"):
+            decoder.decode_record(stream, record_id, remaining_bytes=len(array_size_bytes) + 10)
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
